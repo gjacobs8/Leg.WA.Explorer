@@ -1,0 +1,89 @@
+using System.Text.Json;
+using WALeg.Review;
+using Washington.Legislature;
+
+namespace WALeg.App;
+
+internal static class Program
+{
+    internal static readonly JsonSerializerOptions Wire = new(JsonSerializerDefaults.Web);
+    internal static readonly string DataDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"WALeg");
+    private const string Help = """
+        WALeg — Washington bill review
+        WALeg ui [--settings FILE]
+        WALeg all [--biennium 2025-26] [--bill 1386] [--settings FILE] [--browse] [--json]
+        WALeg prefiled [--bill 1386] [--settings FILE] [--browse] [--json]
+        WALeg hearings [--from YYYY-MM-DD] [--days 14] [--bill 1386] [--settings FILE] [--browse] [--json]
+        WALeg score --bill 1386 --version 1386 [--biennium 2025-26] [--prompt TEXT] [--settings FILE]
+        --version is the document name printed for each match. score sends that version to OpenAI.
+        --browse includes all eligible documents regardless of terms. Blacklisted numbers are always excluded.
+        --json writes one JSON event per line. Exit 2 means incomplete retrieval or failure.
+        """;
+
+    public static async Task<int> Main(string[] args)
+    {
+        using var stop = new CancellationTokenSource();
+        Console.CancelKeyPress += (_, e) => { e.Cancel = true; stop.Cancel(); };
+        try
+        {
+            string cmd = args.FirstOrDefault() ?? "ui";
+            if (cmd is "help" or "--help" or "-h") { Console.WriteLine(Help); return 0; }
+            string options = cmd switch {
+                "ui" => "settings", "prefiled" => "settings bill browse json", "hearings" => "settings bill from days browse json",
+                "all" => "settings biennium bill browse json", "score" => "settings biennium bill version prompt",
+                _ => throw new ArgumentException(Help) };
+            var opt = new Dictionary<string,string>();
+            for (int i=1; i<args.Length; i++)
+            {
+                string key = args[i].StartsWith("--") ? args[i][2..] : "";
+                if (!options.Split(' ').Contains(key)) throw new ArgumentException($"Unknown option {args[i]} for {cmd}.");
+                string val = "true";
+                if (key is not ("browse" or "json"))
+                {
+                    if (++i >= args.Length || args[i].StartsWith("--")) throw new ArgumentException($"Missing --{key} value.");
+                    val = args[i];
+                }
+                opt.Add(key,val);
+            }
+            string settingsPath = opt.GetValueOrDefault("settings") ?? Path.Combine(AppContext.BaseDirectory,"settings.json");
+            var settings = Settings.Parse(await File.ReadAllTextAsync(settingsPath));
+            using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(3) };
+            var texts = new BillText(http,Path.Combine(DataDir,"text"));
+            var reviewer = new Reviewer(new LegislatureClient(http),texts);
+            var scoring = new Scoring(http,texts);
+            if (cmd == "ui") { await BrowserUi.Run(settings,reviewer,scoring,stop.Token); return 0; }
+            DateOnly today = DateOnly.FromDateTime(Settings.PacificNow);
+            var query = new Search(cmd == "score" ? "all" : cmd,opt.GetValueOrDefault("biennium",Settings.Biennium(today.Year)),
+                opt.TryGetValue("from",out var date) ? DateOnly.ParseExact(date,"yyyy-MM-dd") : today,
+                opt.TryGetValue("days",out var days) ? int.Parse(days) : 14,opt.GetValueOrDefault("bill"),cmd=="score" || opt.ContainsKey("browse"));
+            if (cmd=="score" && (query.Bill == null || !opt.ContainsKey("version"))) throw new ArgumentException("score requires --bill and --version.");
+            bool incomplete = false;
+            await foreach (var u in reviewer.RunAsync(query,settings,stop.Token))
+            {
+                if (u.Kind=="warning") incomplete=true;
+                if (cmd=="score")
+                {
+                    if (u.Kind=="warning") Console.Error.WriteLine(u.Message);
+                    if (u.Result?.Document.Name != opt["version"]) continue;
+                    var report = await scoring.ScoreAsync(u.Result.Document, settings with { Prompt = opt.GetValueOrDefault("prompt",settings.Prompt) },
+                        Environment.GetEnvironmentVariable("OPENAI_API_KEY"),stop.Token);
+                    Console.WriteLine(JsonSerializer.Serialize(report,Settings.Json));
+                    return 0;
+                }
+                if (opt.ContainsKey("json")) Console.WriteLine(JsonSerializer.Serialize(u,Wire));
+                else if (u.Result is {} r)
+                {
+                    Console.WriteLine($"{r.Document.BillId} | {r.Document.Biennium} | {r.Document.Version} | version {r.Document.Name}\n{r.Document.Url}");
+                    if (r.Title.Length > 0) Console.WriteLine(r.Title);
+                    foreach (var hit in r.Hits) Console.WriteLine($"  {hit.Term}: {hit.Excerpt}");
+                    foreach (var h in r.Hearings) Console.WriteLine($"  {h.TimePacific} PT | {h.Committee} | {h.Room} | {h.AgendaNote}");
+                }
+                else Console.Error.WriteLine(u.Message);
+            }
+            if (cmd=="score") throw new ArgumentException("No eligible bill document matched that version.");
+            return incomplete ? 2 : 0;
+        }
+        catch (OperationCanceledException) when (stop.IsCancellationRequested) { return 130; }
+        catch (Exception e) { Console.Error.WriteLine(e.Message); return 2; }
+    }
+}

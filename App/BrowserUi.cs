@@ -1,0 +1,73 @@
+using System.Collections.Concurrent;
+using System.Diagnostics;
+using System.Net;
+using System.Reflection;
+using System.Text.Json;
+using WALeg.Review;
+
+namespace WALeg.App;
+
+internal sealed record SearchRequest(Search Query, JsonElement Profile);
+internal sealed record ScoreRequest(string DocumentKey, JsonElement Profile);
+
+internal static class BrowserUi
+{
+    public static async Task Run(Settings settings, Reviewer reviewer, Scoring scoring, CancellationToken ct)
+    {
+        var builder = WebApplication.CreateSlimBuilder();
+        builder.WebHost.ConfigureKestrel(k => k.Listen(IPAddress.Loopback, 0));
+        var app = builder.Build();
+        var docs = new ConcurrentDictionary<string,Document>();
+        var assembly = Assembly.GetExecutingAssembly();
+        using var reader = new StreamReader(assembly.GetManifestResourceStream(assembly.GetManifestResourceNames().Single(n=>n.EndsWith("Interface.html")))!);
+        string page = await reader.ReadToEndAsync(ct);
+        app.Use(async (context,next) => {
+            if (context.Request.Host.Host != "127.0.0.1" || (context.Request.Method == "POST" &&
+                context.Request.Headers.Origin.ToString() != $"http://{context.Request.Host}"))
+            { context.Response.StatusCode = 403; return; }
+            context.Response.Headers.CacheControl = "no-store";
+            context.Response.Headers["X-Frame-Options"] = "DENY";
+            await next();
+        });
+        app.MapGet("/", () => Results.Content(page,"text/html; charset=utf-8"));
+        app.MapGet("/defaults", () => new { settings, today = DateOnly.FromDateTime(Settings.PacificNow), biennium = Settings.Biennium(Settings.PacificNow.Year) });
+        app.MapPost("/search", async (SearchRequest req, HttpContext ctx) => {
+            ctx.Response.ContentType = "application/x-ndjson";
+            var token = ctx.RequestAborted;
+            async Task Emit(object value) {
+                await ctx.Response.WriteAsync(JsonSerializer.Serialize(value,Program.Wire)+"\n",token);
+                await ctx.Response.Body.FlushAsync(token);
+            }
+            try
+            {
+                var profile = Settings.Parse(req.Profile.GetRawText());
+                await Emit(new { kind = "progress", message = "Reading Washington Legislature records…" });
+                await foreach (var u in reviewer.RunAsync(req.Query,profile,token))
+                {
+                    string? key = null;
+                    if (u.Result is {} row)
+                    {
+                        key = row.Document.Biennium+"|"+row.Document.Url+"|"+row.Document.Modified;
+                        docs[key]=row.Document;
+                    }
+                    await Emit(new {u.Kind,u.Message,u.Result,key});
+                }
+            }
+            catch (Exception e) when (!token.IsCancellationRequested) { await Emit(new { kind="error", message=e.Message }); }
+        });
+        app.MapPost("/score", async (ScoreRequest req, CancellationToken token) => {
+            try
+            {
+                if (!docs.TryGetValue(req.DocumentKey, out var doc)) return Results.BadRequest("Run a search and select a bill version.");
+                return Results.Ok(await scoring.ScoreAsync(doc,Settings.Parse(req.Profile.GetRawText()),Environment.GetEnvironmentVariable("OPENAI_API_KEY"),token));
+            }
+            catch (Exception e) when (!token.IsCancellationRequested) { return Results.BadRequest(e.Message); }
+        });
+        await app.StartAsync(ct);
+        string url = app.Urls.Single();
+        Console.WriteLine($"WALeg is open at {url}. Press Ctrl+C to stop.");
+        if (Environment.GetEnvironmentVariable("WALEG_NO_BROWSER") != "1")
+            try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); } catch { /* The URL is printed for manual opening. */ }
+        await app.WaitForShutdownAsync(ct);
+    }
+}

@@ -1,0 +1,78 @@
+using System.Net;
+using System.Text;
+using WALeg.Review;
+using Washington.Legislature;
+
+var tmp = Path.Combine(Path.GetTempPath(),"waleg-check-"+Guid.NewGuid());
+var now = new DateOnly(2025,1,20);
+var s = new Settings(["Tax fee"],["HB 1234"],"Focus on municipal costs.","test-model");
+using var fake = new Fixture();
+using var http = new HttpClient(fake);
+var text = new BillText(http,tmp);
+var api = new LegislatureClient(http);
+var review = new Reviewer(api,text);
+async Task<List<Update>> Run(string mode, Settings profile)
+{
+    var updates = new List<Update>();
+    await foreach (var e in review.RunAsync(new(mode,"2025-26",now,1),profile)) updates.Add(e);
+    return updates;
+}
+try
+{
+    foreach (var mode in new[]{"all","prefiled","hearings"})
+    {
+        var r = await Run(mode,s);
+        var match = r.Single(u=>u.Kind=="match").Result!;
+        Check(match.Document.BillId=="HB 1386" && match.Hits.Single().Term=="Tax fee","body match");
+        if(mode=="hearings") Check(match.Hearings.Single().Committee=="House Finance","public agenda");
+        Check(r.Last().Message.Contains("0 retrieval issues"),"no retrieval errors");
+    }
+    Check(fake.TextCalls==1,"persistent version cache");
+    Check(new TermMatcher(["tax"]).Find("syntax taxation").Count==0,"whole terms");
+    Check((await Run("all",s with{Blacklist=["1386","1234"]})).All(u=>u.Kind!="match"),"exclusions");
+    var doc=new Document("2025-26","HB 1386","1386","Original Bill",Fixture.Url,"1");
+    var scoring=new Scoring(http,text);
+    var score=await scoring.ScoreAsync(doc,s,"fixture-key",default);
+    Check(score.Assessment.Score==26 && fake.ScoreCalls==1,"structured score");
+    await api.GetLegislativeStatusChangesByBillIdAsync("2025-26","SHB 1386","2025-01-01","2025-02-01");
+    Console.WriteLine("Passed all workflow checks.");
+}
+finally{if(Directory.Exists(tmp)) Directory.Delete(tmp,true);}
+static void Check(bool ok,string label){if(!ok)throw new Exception("Failed "+label);}
+
+sealed class Fixture : HttpMessageHandler
+{
+    public const string Url="https://lawfilesext.leg.wa.gov/1386.htm";
+    public int TextCalls,ScoreCalls;
+    private bool hearingQuery;
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage req,CancellationToken ct)
+    {
+        var url=req.RequestUri!;
+        if(url.Host=="lawfilesext.leg.wa.gov"){
+            if(url.ToString()!=Url)throw new Exception("Blacklisted bill was fetched.");
+            TextCalls++;return Ok("<div>A TAX <em>fee</em> applies.</div>");
+        }
+        if(url.Host=="api.openai.com"){
+            string input=await req.Content!.ReadAsStringAsync(ct);
+            if(!input.Contains("A TAX fee applies.")||!input.Contains("municipal costs"))throw new Exception("Missing prompt or text");
+            ScoreCalls++;return Ok("""{"status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"{\"score\":26,\"rationale\":\"Cost impact\",\"evidence\":[\"A TAX fee applies.\"]}"}]}]}""");
+        }
+        string bill="<Legislation><Biennium>2025-26</Biennium><BillNumber>1386</BillNumber></Legislation>";
+        string doc=$"<Document><BillId>HB 1386</BillId><Name>1386</Name><HtmUrl>{Url}</HtmUrl><HtmLastModifiedDate>1</HtmLastModifiedDate></Document>";
+        string meeting="<Meeting><AgendaId>1</AgendaId><Date>2025-01-20T10:00:00</Date><Committees><Committee><LongName>House Finance</LongName></Committee></Committees></Meeting>";
+        string item="<Item><BillId>HB 1386</BillId><Biennium>2025-26</Biennium><HearingType>Public</HearingType></Item>";
+        if (url.Segments.Last()=="GetCommitteeMeetings") hearingQuery=true;
+        string laterDocument=doc.Replace("<Name>1386</Name>","<Name>1386.PL</Name><HtmCreateDate>2025-02-01T09:00:00</HtmCreateDate>");
+        string rows=url.Segments.Last() switch{
+            "GetPrefiledLegislation"=>bill+bill.Replace("1386","1234"),
+            "GetCommitteeMeetings"=>meeting+meeting.Replace("<AgendaId>1","<Cancelled>true</Cancelled><AgendaId>2"),
+            "GetCommitteeMeetingItems" when url.Query=="?agendaId=1"=>item+item.Replace("Public","Executive"),
+            "GetAllDocumentsByClass"=>doc+doc.Replace("1386","1234"),
+            "GetDocumentsByClass"=>doc+doc.Replace("1386","1234")+(hearingQuery ? laterDocument : ""),
+            "GetLegislativeStatusChangesByBillId" when url.Query.Contains("SHB%201386")=>"",
+            _=>throw new Exception("Unexpected "+url)
+        };
+        return Ok($"<Rows xmlns=\"{LegislatureClient.Namespace}\">{rows}</Rows>");
+    }
+    private static HttpResponseMessage Ok(string body)=>new(HttpStatusCode.OK){Content=new StringContent(body,Encoding.UTF8)};
+}

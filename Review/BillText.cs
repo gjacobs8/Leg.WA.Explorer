@@ -1,0 +1,46 @@
+using System.Net;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.RegularExpressions;
+
+namespace WALeg.Review;
+
+public sealed class BillText(HttpClient http, string cache)
+{
+    public static Uri OfficialUri(string raw)
+    {
+        if (!Uri.TryCreate(raw, UriKind.Absolute, out var u) || u.Host != "lawfilesext.leg.wa.gov" ||
+            (u.Scheme != "http" && u.Scheme != "https") || !u.IsDefaultPort || u.UserInfo.Length != 0)
+            throw new InvalidDataException("Missing or unexpected official bill HTML URL.");
+        return new UriBuilder(u) { Scheme = "https", Port = -1 }.Uri;
+    }
+
+    public async Task<string> ReadAsync(Document doc, CancellationToken ct)
+    {
+        var uri = OfficialUri(doc.Url);
+        Directory.CreateDirectory(cache);
+        string key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes("v1|" + uri + "|" + doc.Modified)));
+        string file = Path.Combine(cache, key + ".txt");
+        if (doc.Modified.Length > 0 && File.Exists(file)) return await File.ReadAllTextAsync(file, ct);
+        string html = await http.GetStringAsync(uri, ct);
+        string text = Extract(html);
+        if (string.IsNullOrWhiteSpace(text)) throw new InvalidDataException("Empty official bill text.");
+        string tmp = file + "." + Guid.NewGuid() + ".tmp";
+        try
+        {
+            await File.WriteAllTextAsync(tmp, text, ct);
+            File.Move(tmp, file, true);
+        }
+        finally { File.Delete(tmp); }
+        return text;
+    }
+
+    public static string Extract(string html)
+    {
+        html = Regex.Replace(html, @"<!--.*?-->|<(script|style|head)\b[^>]*>.*?</\1>", "", RegexOptions.Singleline | RegexOptions.IgnoreCase);
+        html = Regex.Replace(html, @"</(?:div|p|tr|td|li|h[1-6])\s*>|<br\b[^>]*>", "\n", RegexOptions.IgnoreCase);
+        html = Regex.Replace(html, @"<[^>]+>", "");
+        return string.Join('\n', WebUtility.HtmlDecode(html).Split('\n')
+            .Select(s => Regex.Replace(s, @"\s+", " ").Trim()).Where(s => s.Length > 0));
+    }
+}

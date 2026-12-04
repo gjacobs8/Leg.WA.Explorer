@@ -1,0 +1,55 @@
+{
+  "runtimeTarget": {
+    "name": ".NETCoreApp,Version=v10.0",
+    "signature": ""
+  },
+  "compilationOptions": {},
+  "targets": {
+    ".NETCoreApp,Version=v10.0": {
+      "WALeg/1.0.0": {
+        "dependencies": {
+          "Review": "1.0.0"
+        },
+        "runtime": {
+          "WALeg.dll": {}
+        }
+      },
+      "Review/1.0.0": {
+        "dependencies": {
+          "Washington.Legislature": "1.0.0"
+        },
+        "runtime": {
+          "Review.dll": {
+            "assemblyVersion": "1.0.0.0",
+            "fileVersion": "1.0.0.0"
+          }
+        }
+      },
+      "Washington.Legislature/1.0.0": {
+        "runtime": {
+          "Washington.Legislature.dll": {
+            "assemblyVersion": "1.0.0.0",
+            "fileVersion": "1.0.0.0"
+          }
+        }
+      }
+    }
+  },
+  "libraries": {
+    "WALeg/1.0.0": {
+      "type": "project",
+      "serviceable": false,
+      "sha512": ""
+    },
+    "Review/1.0.0": {
+      "type": "project",
+      "serviceable": false,
+      "sha512": ""
+    },
+    "Washington.Legislature/1.0.0": {
+      "type": "project",
+      "serviceable": false,
+      "sha512": ""
+    }
+  }
+}

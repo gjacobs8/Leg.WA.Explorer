@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>WALeg · Bill review</title>
+<style>
+:root{color-scheme:light;--forest:#164c40;--ink:#18342d;--line:#cdd7cf;--paper:#f4f5ef}
+*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.5 "Segoe UI",Arial,sans-serif}
+header{background:var(--forest);color:white;padding:15px max(5vw,20px);display:flex;align-items:center;justify-content:space-between}
+.brand{font:bold 24px Georgia,serif;letter-spacing:.02em}header a{color:#e0eee7;font-size:14px}
+main{max-width:1200px;margin:42px auto;padding:0 5vw}h1,h2{font:normal clamp(32px,5vw,55px)/1.05 Georgia,serif;margin:0 0 25px}h2{font-size:28px;margin:0}
+.panel,article{background:white;border:1px solid var(--line);border-radius:8px;padding:20px;margin-bottom:14px}
+nav{display:flex;gap:6px;flex-wrap:wrap;border-bottom:1px solid var(--line);padding-bottom:15px;margin-bottom:16px}button,.file{font:inherit;border:1px solid var(--line);background:white;color:var(--ink);border-radius:5px;padding:7px 13px;cursor:pointer}
+button[aria-pressed=true],.primary{background:var(--forest);color:white;border-color:var(--forest)}button:disabled{opacity:.5;cursor:default}
+.row{display:flex;gap:14px;align-items:end;flex-wrap:wrap}.row>label,.field{display:grid;gap:3px;font-size:14px;font-weight:600}
+input,textarea{border:1px solid #9aaea4;border-radius:4px;padding:8px;font:inherit;color:var(--ink);max-width:100%}textarea{width:100%;resize:vertical}.opts{margin:14px 0}
+details{margin:12px 0}summary{cursor:pointer;font-weight:600}.grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(185px,1fr))}
+.field{margin:9px 0}.actions{display:flex;align-items:center;gap:9px;flex-wrap:wrap}.resultsHead{display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin:28px 0 12px}
+article h3{margin:0;font:600 22px Georgia,serif}article p{margin:6px 0 10px}a{color:var(--forest)}small,#status{color:#415c50}pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit}
+.warning{color:#853c17}.file input{width:175px;border:0;padding:0;font-size:13px}.muted{font-size:14px;color:#50675e}.resultActions{display:flex;align-items:center;gap:18px;flex-wrap:wrap}
+[hidden]{display:none!important}@media(max-width:600px){main{margin:22px auto}.resultsHead{display:block}.panel,article{padding:14px}header{gap:14px}}
+</style></head><body>
+<header><span class="brand">WALeg</span><a href="https://leg.wa.gov/" target="_blank" rel="noreferrer">Washington Legislature ↗</a></header>
+<main><h1>Bill review</h1><section class="panel" aria-label="Bill search">
+<nav aria-label="Search scope"><button data-mode="prefiled" aria-pressed="true">Prefiled bills</button><button data-mode="hearings" aria-pressed="false">Public hearings</button><button data-mode="all" aria-pressed="false">All bills</button></nav>
+<div class="row"><label id="bienField" hidden>Biennium<input id="bien" size="10" placeholder="2025-26"></label><label id="fromField" hidden>From (Pacific)<input type="date" id="from"></label><label id="daysField" hidden>Days ahead<input id="days" type="number" value="14" min="1" max="90"></label><label>Bill number (optional)<input id="bill" size="18" placeholder="e.g. HB 1386"></label></div>
+<details><summary>Search settings &amp; scoring prompt</summary>
+<p class="muted">Enter one term or bill number per line. A blank term list includes every eligible bill.</p>
+<div class="grid"><label class="field">Whitelist terms<textarea id="terms" rows="4"></textarea></label><label class="field">Blacklisted bill numbers<textarea id="blocked" rows="4"></textarea></label></div>
+<label class="field">Concern scoring prompt<textarea id="prompt" rows="3"></textarea></label><label class="field">OpenAI model<input id="model"></label>
+<div class="actions"><label class="file">Load settings <input type="file" accept=".json,application/json" id="load"></label><button id="save">Download settings</button><button id="reset">Restore startup settings</button></div>
+<p id="profileStatus" role="status"></p></details>
+<div class="opts"><label><input id="browse" type="checkbox"> Include bills without a whitelist match</label></div>
+<div class="actions"><button class="primary" id="search" disabled>Search bills</button><button id="cancel" hidden>Stop search</button></div></section>
+<div class="resultsHead"><h2>Results</h2><span id="status" role="status">Choose a scope and search.</span></div><div id="warnings" role="alert"></div><div id="results"></div></main>
+<script>
+const el=id=>document.getElementById(id);
+let mode='prefiled', defaults, controller;
+const parts=id=>el(id).value.split(/\r?\n/).map(v=>v.trim()).filter(Boolean);
+const profile=()=>({whitelist:parts('terms'),blacklist:parts('blocked'),prompt:el('prompt').value,model:el('model').value});
+function setProfile(s){
+ if(![s.whitelist,s.blacklist].every(a=>Array.isArray(a)&&a.every(x=>typeof x==='string'))||typeof s.prompt!=='string'||typeof s.model!=='string')throw Error('Invalid profile. Expected whitelist, blacklist, prompt and model.');
+ el('terms').value=s.whitelist.join('\n');el('blocked').value=s.blacklist.join('\n');el('prompt').value=s.prompt;el('model').value=s.model;
+}
+function download(name,obj){
+ const a=document.createElement('a'),url=URL.createObjectURL(new Blob([JSON.stringify(obj,null,2)],{type:'application/json'}));
+ a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+el('load').onchange=async e=>{try{const file=e.target.files[0];if(file){setProfile(JSON.parse(await file.text()));el('profileStatus').textContent='Loaded '+file.name;}}catch(err){el('profileStatus').textContent=err.message;}};
+el('save').onclick=()=>download('waleg-settings.json',profile());
+el('reset').onclick=()=>{setProfile(defaults.settings);el('profileStatus').textContent='Startup settings restored.';};
+document.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>{
+ mode=b.dataset.mode;document.querySelectorAll('[data-mode]').forEach(v=>v.setAttribute('aria-pressed',v===b));
+ el('bienField').hidden=mode!=='all';el('fromField').hidden=el('daysField').hidden=mode!=='hearings';
+});
+function child(parent,tag,text){const n=document.createElement(tag);n.textContent=text;parent.append(n);return n;}
+function result(u){
+ const row=u.result,d=row.document,a=child(el('results'),'article','');
+ child(a,'h3',d.billId+' · '+d.version);if(row.title)child(a,'p',row.title);child(a,'small',d.biennium+'  /  Document '+d.name);
+ for(const h of row.hearings){child(a,'p',h.timePacific.replace('T',' ')+' PT · '+h.committee+' · '+h.room);child(a,'p',h.agendaNote);}
+ for(const hit of row.hits)child(a,'p',hit.term+' — …'+hit.excerpt+'…');
+ const actions=child(a,'div','');actions.className='resultActions';
+ const link=child(actions,'a','Read bill text ↗');link.href=d.url.replace(/^http:/,'https:');link.target='_blank';link.rel='noreferrer';
+ const score=child(actions,'button','Send to OpenAI for score'),out=child(a,'div','');
+ score.onclick=async()=>{
+  score.disabled=true;out.textContent='Reviewing this bill version…';
+  try{
+   const res=await post('/score',{documentKey:u.key,profile:profile()});const r=await res.json();if(!res.ok)throw Error(r);
+   out.replaceChildren();child(out,'h3','Concern score '+r.assessment.score+' / 100');child(out,'p',r.assessment.rationale);
+   for(const quote of r.assessment.evidence)child(out,'blockquote',quote);
+   child(out,'button','Download assessment').onclick=()=>download(d.name+'-review.json',r);
+  }catch(err){out.textContent=err.message;}finally{score.disabled=false;}
+ };
+}
+function post(url,data,signal){return fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data),signal});}
+el('cancel').onclick=()=>controller?.abort();
+el('search').onclick=async()=>{
+ el('results').replaceChildren();el('warnings').replaceChildren();el('search').disabled=true;el('cancel').hidden=false;el('status').textContent='Connecting…';controller=new AbortController();
+ let count=0;
+ try{
+  const res=await post('/search',{query:{mode,biennium:el('bien').value,from:el('from').value,days:Number(el('days').value),bill:el('bill').value.trim()||null,browse:el('browse').checked},profile:profile()},controller.signal);
+  if(!res.ok)throw Error('Search failed ('+res.status+'). Check the search fields.');
+  const reader=res.body.pipeThrough(new TextDecoderStream()).getReader();let pending='';
+  while(true){const chunk=await reader.read();if(chunk.done)break;pending+=chunk.value;
+   const lines=pending.split('\n');pending=lines.pop();for(const line of lines){if(!line)continue;const u=JSON.parse(line);
+    if(u.kind==='match'){result(u);el('status').textContent=(++count)+' matching versions';}
+    else if(u.kind==='warning'){child(el('warnings'),'p',u.message).className='warning';}
+    else el('status').textContent=u.message;
+   }
+  }
+ }catch(err){el('status').textContent=err.name==='AbortError'?'Search stopped.':err.message;}finally{el('search').disabled=false;el('cancel').hidden=true;}
+};
+fetch('/defaults').then(r=>r.json()).then(d=>{defaults=d;setProfile(d.settings);el('bien').value=d.biennium;el('from').value=d.today;el('search').disabled=false;}).catch(e=>el('status').textContent=e.message);
+</script></body></html>

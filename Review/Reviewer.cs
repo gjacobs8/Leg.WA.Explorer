@@ -1,0 +1,149 @@
+using System.Globalization;
+using System.Runtime.CompilerServices;
+using System.Xml.Linq;
+using Washington.Legislature;
+
+namespace WALeg.Review;
+
+public sealed record Search(string Mode, string Biennium, DateOnly From, int Days = 14, string? Bill = null, bool Browse = false);
+public sealed record Hearing(string TimePacific, string Committee, string Room, string AgendaNote, string AgendaBillId);
+public sealed record Document(string Biennium, string BillId, string Name, string Version, string Url, string Modified);
+public sealed record Result(Document Document, string Title, List<Hit> Hits, IReadOnlyList<Hearing> Hearings);
+public sealed record Update(string Kind, string Message, Result? Result = null);
+
+public sealed class Reviewer(LegislatureClient api, BillText texts)
+{
+    private static readonly XNamespace N = LegislatureClient.Namespace;
+    private static string Field(XElement e, string name) => ((string?)e.Element(N + name) ?? "").Trim();
+    private static IEnumerable<XElement> Rows(XDocument xml) => xml.Root!.Elements();
+    private static string Date(DateOnly d) => d.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+
+    public async IAsyncEnumerable<Update> RunAsync(Search q, Settings settings,
+        [EnumeratorCancellation] CancellationToken ct = default)
+    {
+        if (q.Mode is not ("all" or "prefiled" or "hearings")) throw new ArgumentException("Choose all, prefiled or hearings.");
+        if (q.Days is < 1 or > 90) throw new ArgumentException("Hearing range must be 1 to 90 days.");
+        if (q.Biennium.Length != 7 || !int.TryParse(q.Biennium[..4], out var year) || year < 1991 ||
+            Settings.Biennium(year) != q.Biennium) throw new ArgumentException("Use a biennium such as 2025-26.");
+        var exclude = settings.Blacklist.Select(Settings.BillNumber).ToHashSet();
+        string? only = q.Bill is null ? null : Settings.BillNumber(q.Bill);
+        if (only != null && exclude.Contains(only)) { yield return new("done", "Bill excluded by your blacklist."); yield break; }
+        var matcher = new TermMatcher(settings.Whitelist);
+        var selected = new Dictionary<(string Biennium, string Number), List<Hearing>>();
+        bool Wanted(string num) => !exclude.Contains(num) && (only == null || only == num);
+        int errors = 0;
+        if (q.Mode == "prefiled")
+        {
+            foreach (var b in Rows(await api.GetPrefiledLegislationAsync(ct)))
+            {
+                string num = Field(b, "BillNumber");
+                if (Wanted(num)) selected.TryAdd((Field(b, "Biennium"), num), []);
+            }
+        }
+        if (q.Mode == "hearings")
+        {
+            DateOnly end = q.From.AddDays(q.Days);
+            var meetings = Rows(await api.GetCommitteeMeetingsAsync(Date(q.From), Date(end), ct));
+            foreach (var m in meetings)
+            {
+                if (Field(m, "Cancelled").Equals("true", StringComparison.OrdinalIgnoreCase)) continue;
+                DateTime when = DateTime.Parse(Field(m, "Date"), CultureInfo.InvariantCulture);
+                if (when < q.From.ToDateTime(TimeOnly.MinValue) || when >= end.ToDateTime(TimeOnly.MinValue)) continue;
+                if (q.From == DateOnly.FromDateTime(Settings.PacificNow) && when < Settings.PacificNow) continue;
+                string committee = string.Join(", ", m.Descendants(N + "Committee").Select(c => Field(c, "LongName")));
+                var agenda = await TryRows(() => api.GetCommitteeMeetingItemsAsync(Field(m, "AgendaId"), ct),ct);
+                if (agenda.Error != null) { errors++; yield return new("warning", $"{committee} {when:g}: {agenda.Error}"); continue; }
+                foreach (var item in agenda.Rows)
+                {
+                    if (Field(item, "HearingType") != "Public" || Field(item, "BillId") == "") continue;
+                    string num;
+                    try { num = Settings.BillNumber(Field(item,"BillId")); }
+                    catch (ArgumentException) { continue; }
+                    if (!Wanted(num)) continue;
+                    var key = (Field(item,"Biennium"), num);
+                    if (!selected.TryGetValue(key, out var hearings)) selected[key] = hearings = [];
+                    hearings.Add(new(Field(m,"Date"), committee, Field(m,"Room"), Field(item,"ItemDescription"), Field(item,"BillId")));
+                }
+            }
+        }
+        if (q.Mode == "all" && only != null) selected.Add((q.Biennium, only), []);
+        var groups = q.Mode == "all" && only == null
+            ? new[] { (q.Biennium, Number: (string?)null) }
+            : selected.Keys.Select(k => (k.Biennium, Number: (string?)k.Number)).ToArray();
+        int scanned = 0, matches = 0;
+        foreach (var group in groups)
+        {
+            var docs = await TryRows(() => group.Number == null
+                ? api.GetAllDocumentsByClassAsync(group.Biennium, "Bills", ct)
+                : api.GetDocumentsByClassAsync(group.Biennium, "Bills", group.Number, ct), ct);
+            if (docs.Error != null) { errors++; yield return new("warning",$"{group.Biennium} {group.Number}: {docs.Error}"); continue; }
+            bool AvailableForHearing(XElement row, Hearing hearing)
+            {
+                if (!string.Equals(Field(row,"BillId"), hearing.AgendaBillId, StringComparison.OrdinalIgnoreCase)) return false;
+                return !DateTime.TryParse(Field(row,"HtmCreateDate"), CultureInfo.InvariantCulture, out var created)
+                    || created <= DateTime.Parse(hearing.TimePacific,CultureInfo.InvariantCulture);
+            }
+            var agendas = new Dictionary<string,List<Hearing>>();
+            if (q.Mode == "hearings")
+            {
+                foreach (var row in docs.Rows)
+                    agendas[Field(row,"Name")] = selected[(group.Biennium,group.Number!)]
+                        .Where(h => AvailableForHearing(row,h)).ToList();
+            }
+            var documents = docs.Rows.Select(row => new Document(group.Biennium, Field(row,"BillId"),
+                    Field(row,"Name"), Field(row,"ShortFriendlyName"), Field(row,"HtmUrl"), Field(row,"HtmLastModifiedDate")))
+                .Where(d => System.Text.RegularExpressions.Regex.IsMatch(d.BillId, @"\d{4}$"))
+                .Where(d => q.Mode != "hearings" || agendas[d.Name].Count > 0)
+                .Where(d => Wanted(d.BillId[^4..]) && (group.Number == null || group.Number == d.BillId[^4..]))
+                .DistinctBy(d => (d.Name, d.BillId, d.Url)).ToArray();
+            if (group.Number != null && documents.Length == 0)
+            {
+                errors++;
+                yield return new("warning", $"No published bill text for {group.Biennium} bill {group.Number}.");
+            }
+            if (group.Number == null) yield return new("progress", $"Searching {documents.Length} eligible bill versions…");
+            foreach (var batch in documents.Chunk(4))
+            {
+                ct.ThrowIfCancellationRequested();
+                foreach (var outcome in await Task.WhenAll(batch.Select(d => InspectAsync(d,matcher,ct))))
+                {
+                    var doc = outcome.Document;
+                    if (outcome.Error != null)
+                    {
+                        errors++;
+                        yield return new("warning", $"{doc.BillId} ({doc.Name}): {outcome.Error}");
+                        continue;
+                    }
+                    scanned++;
+                    if (q.Browse || settings.Whitelist.Length == 0 || outcome.Hits.Count > 0)
+                    {
+                        matches++;
+                        var hearings = agendas.GetValueOrDefault(doc.Name) ?? [];
+                        yield return new("match", doc.BillId, new(doc,outcome.Title,outcome.Hits,hearings));
+                    }
+                    if (scanned % 20 == 0) yield return new("progress", $"{scanned} versions searched, {matches} matched.");
+                }
+            }
+        }
+        yield return new("done", $"{scanned} versions searched, {matches} matched, {errors} retrieval issues.");
+    }
+
+    private async Task<(Document Document, string Title, List<Hit> Hits, string? Error)> InspectAsync(
+        Document doc, TermMatcher matcher, CancellationToken ct)
+    {
+        try
+        {
+            string body = await texts.ReadAsync(doc,ct);
+            var caption = System.Text.RegularExpressions.Regex.Match(body, @"\bAN ACT\s+Relating to\s+([^;\n]+)",
+                System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            return (doc, caption.Groups[1].Value.TrimEnd('.'), matcher.Find(body), null);
+        }
+        catch (Exception e) when (!ct.IsCancellationRequested) { return (doc,"",[],e.Message); }
+    }
+
+    private static async Task<(XElement[] Rows, string? Error)> TryRows(Func<Task<XDocument>> fetch, CancellationToken ct)
+    {
+        try { return (Rows(await fetch()).ToArray(), null); }
+        catch (Exception e) when (!ct.IsCancellationRequested) { return ([], e.Message); }
+    }
+}

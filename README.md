@@ -1,2 +1,73 @@
-# Leg.WA.Explorer
-Tool for Exploring WA legislature bills
+# WALeg bill review
+
+WALeg searches Washington Legislature bill text from the command line or a local browser UI. Both use the same .NET review engine and JSON settings.
+
+## Run on Windows
+
+1. Install the Microsoft .NET 10 SDK, or the ASP.NET Core Runtime 10 for running the compiled app. The SDK includes the runtime. Download from https://dotnet.microsoft.com/download/dotnet/10.0.
+2. Extract the entire ZIP. Double-click **WALeg-UI.cmd** to open the UI. Keep its console open while using the app. The server listens on a random loopback port and prints the address.
+3. For a first search choose **All bills**, biennium **2025-26**, enter **1386**, and select **Search bills**. Expand **Search settings & scoring prompt** to change terms or load another JSON profile. Download the settings to retain edits. To make them the startup default, replace **run/settings.json**.
+
+## Command line
+
+Run these from the extracted folder. In PowerShell prefix the launcher with .\ as shown.
+
+```powershell
+.\WALeg.cmd prefiled
+.\WALeg.cmd hearings --days 14 --settings ".\my-settings.json"
+.\WALeg.cmd all --biennium 2025-26
+.\WALeg.cmd all --biennium 2025-26 --bill 1386
+.\WALeg.cmd hearings --from 2025-01-20 --days 1 --bill 5062 --browse
+.\WALeg.cmd all --bill 1386 --biennium 2025-26 --json > matches.jsonl
+.\WALeg.cmd ui --settings ".\my-settings.json"
+```
+
+On macOS or Linux substitute `dotnet run/WALeg.dll` for the Windows launcher. `help` lists all options. In Visual Studio open **WALeg.sln**, select **App** as the startup project, and run. Source builds use **App/settings.json**. The ready-to-run build uses **run/settings.json**. An explicit settings path is relative to your working directory.
+
+## Search behavior
+
+- **Prefiled** reads the state's current prefiled list across biennia. Once a bill is introduced, locate it through All bills.
+- **Public hearings** defaults to the next 14 calendar days in Washington, including the rest of today. It skips cancelled meetings and executive sessions. Historical date ranges are available for replay. Each result shows the committee, Pacific time, room, agenda note, and published version. A proposed substitute mentioned only in an agenda note can differ from the published bill linked in the results. Check the agenda note when reviewing hearing text.
+- **All bills** queries the official Bills document class for one biennium, including original, substitute, engrossed and final versions. Results are per published version so earlier wording remains searchable. Supply a bill number to narrow the query. The first biennium-wide search may download thousands of documents. Results arrive while it runs. Stop it in the UI or press Ctrl+C. Subsequent searches reuse texts cached by official URL and modification timestamp in your local application data folder under WALeg/text.
+- **Whitelist** uses case-insensitive, literal whole words and phrases. Any one match qualifies. Whitespace can span lines. Add both singular and plural terms if needed. Each hit includes an excerpt from the document body. A blank whitelist or **--browse** includes every eligible version.
+- **Blacklist** operates on the four-digit bill number before any bill text is fetched. For example, **1386**, **HB 1386** and **SHB 1386** exclude the same bill family. The blacklist applies to every biennium searched with that profile, including browsing and scoring.
+- Retrieval failures are reported separately. The CLI returns 0 for a completed search, 2 for a failure or partial search, and 130 for keyboard cancellation. **--json** emits match, progress, warning and done records, one per line. Look at the final counts to distinguish a complete zero-match search from partial coverage.
+
+## Optional concern scoring
+
+Set **OPENAI_API_KEY** in the environment of the process that starts WALeg. Use an OpenAI API account with access to the model in settings. An API request may incur charges. Searching the Legislature works independently of scoring.
+
+Click **Send to OpenAI for score** on a specific result, or run the score command. The prompt and the complete extracted text of the named version are sent to the OpenAI Responses API with store set to false. The app requests a score from 0 to 100, a rationale and short supporting quotes. The score reflects the chosen prompt. Consult the linked official text for amendment typography and to verify quotations. An API error, including an overlong bill for the selected model, is reported without silently shortening the text.
+
+```powershell
+.\WALeg.cmd score --biennium 2025-26 --bill 1386 --version 1386 --prompt "Assess fiscal exposure for a small Washington city." > HB1386-review.json
+```
+
+Copy the version name from search output, such as **1386** or **5062-S**. The JSON report identifies the document, URL, prompt, model and review time. Use **Download assessment** in the UI or redirect CLI output to keep a copy. The API key belongs in the environment and is never written into the profile or report.
+
+## Reuse the DLL
+
+Reference **Washington.Legislature/Washington.Legislature.csproj**, or reference **run/Washington.Legislature.dll** from a .NET 10 project. The class library exposes all 82 HTTP GET operations across the nine published ASMX services, with named string parameters matching the wire format and an optional CancellationToken. Methods return XDocument to preserve all service fields. The two GetSponsors operations are named LegislationGetSponsorsAsync and SponsorGetSponsorsAsync to identify their service.
+
+```csharp
+using Washington.Legislature;
+
+using var http = new HttpClient();
+var wa = new LegislatureClient(http);
+var xml = await wa.GetLegislationAsync("2025-26", "1386");
+var ns = LegislatureClient.Namespace;
+foreach (var bill in xml.Root!.Elements(ns + "Legislation"))
+    Console.WriteLine($"{bill.Element(ns + "BillId")?.Value}: {bill.Element(ns + "ShortDescription")?.Value}");
+```
+
+The class library covers Legislation, LegislativeDocument, CommitteeMeeting, CommitteeAction, Committee, Amendment, RcwCiteAffected, SessionLaw and Sponsor. Operation-specific parameters are visible in the corresponding .g.cs file. The HTTP client is caller-owned and reusable. Official contracts and samples are at https://wslwebservices.leg.wa.gov/.
+
+## Build and verify
+
+```text
+dotnet build WALeg.sln -c Release
+dotnet run --project Checks -c Release
+dotnet run --project App -- ui
+```
+
+Checks use a deterministic HTTP fixture for full-text matches, blacklist enforcement, caching, hearing selection, a status-history overload, and the OpenAI request and response path. No API key is required for these checks.
