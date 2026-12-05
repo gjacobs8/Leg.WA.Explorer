@@ -11,14 +11,19 @@ using var http = new HttpClient(fake);
 var text = new BillText(http,Path.Combine(tmp,"text"),Path.Combine(tmp,"Bills"));
 var api = new LegislatureClient(http);
 var review = new Reviewer(api,text);
-async Task<List<Update>> Run(string mode, Settings profile)
+async Task<List<Update>> Run(string mode, Settings profile, string biennium="2025-26")
 {
     var updates = new List<Update>();
-    await foreach (var e in review.RunAsync(new(mode,"2025-26",now,1),profile)) updates.Add(e);
+    await foreach (var e in review.RunAsync(new(mode,biennium,now,1),profile)) updates.Add(e);
     return updates;
 }
 try
 {
+    Check(Settings.Biennia(new(2026,11,30))[0]=="2025-26","before prefiling rollover");
+    var periods=Settings.Biennia(new(2026,12,1));
+    Check(periods[0]=="2027-28" && periods[1]=="2025-26" && periods[^1]=="1991-92","biennium choices");
+    Check(Settings.Biennia(new(2027,1,1))[0]==periods[0],"biennium across January");
+    Check((await Run("hearings",s,"2023-24")).All(u=>u.Result==null),"hearing biennium filter");
     foreach (var mode in new[]{"all","hearings"})
     {
         var r = await Run(mode,s);
@@ -48,9 +53,18 @@ try
     Check(versions.Length==2 && versions.All(d=>d.BillId=="HB 1386"),"two offline revisions with blacklist applied");
     Check(await text.ReadAsync(versions[0],default)!=await text.ReadAsync(versions[1],default),"old and new texts retained");
     Check((await Run("archive",s with{Blacklist=[],Whitelist=[]})).Count(u=>u.Result!=null)==3,"remove exclusion offline");
+    Check((await Run("archive",s,"2023-24")).All(u=>u.Result==null),"archive biennium filter");
+    Check((await Run("prefiled",s,"2023-24")).All(u=>u.Result==null),"prefiled biennium filter");
+    var newDir=Path.Combine(text.ArchiveRoot,"2025-26","1386");
+    var oldDir=Path.Combine(text.ArchiveRoot,"1386","2025-26");
+    Check(File.Exists(Path.Combine(newDir,versions[0].Revision!,"metadata.json")),"biennium-first archive");
+    Directory.CreateDirectory(Path.GetDirectoryName(oldDir)!);
+    Directory.Move(newDir,oldDir);
+    Check((await Run("archive",s with{Whitelist=[]})).Count(u=>u.Result!=null)==2,"legacy offline reads");
     fake.Offline=false;fake.PrefilingEnded=true;
     await Run("sync-prefiled",s);
     fake.Offline=true;
+    Check(!Directory.Exists(oldDir) && Directory.GetDirectories(newDir).Length==2,"migrate both legacy revisions without duplicates");
     Check((await Run("prefiled",s)).All(u=>u.Result==null),"current prefiled membership");
     Check((await Run("archive",s with{Whitelist=[]})).Count(u=>u.Result!=null)==2,"history after introduction");
     Console.WriteLine("Passed all workflow checks.");

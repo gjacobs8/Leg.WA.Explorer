@@ -21,7 +21,7 @@ article h3{margin:0;font:600 22px Georgia,serif}article p{margin:6px 0 10px}a{co
 <header><span class="brand">WALeg</span><a href="https://leg.wa.gov/" target="_blank" rel="noreferrer">Washington Legislature ↗</a></header>
 <main><h1>Bill review</h1><section class="panel" aria-label="Bill search">
 <nav aria-label="Search scope"><button data-mode="prefiled" aria-pressed="true">Prefiled (local)</button><button data-mode="archive" aria-pressed="false">Full archive</button><button data-mode="hearings" aria-pressed="false">Public hearings</button><button data-mode="all" aria-pressed="false">All bills</button></nav>
-<div class="row"><label id="bienField" hidden>Biennium<input id="bien" size="10" placeholder="2025-26"></label><label id="fromField" hidden>From (Pacific)<input type="date" id="from"></label><label id="daysField" hidden>Days ahead<input id="days" type="number" value="14" min="1" max="90"></label><label>Bill number (optional)<input id="bill" size="18" placeholder="e.g. HB 1386"></label></div>
+<div class="row"><label>Biennium<select id="bien"></select></label><label id="fromField" hidden>From (Pacific)<input type="date" id="from"></label><label id="daysField" hidden>Days ahead<input id="days" type="number" value="14" min="1" max="90"></label><label>Bill number (optional)<input id="bill" size="18" placeholder="e.g. HB 1386"></label></div>
 <details><summary>Search settings &amp; scoring prompt</summary>
 <p class="muted">Enter one term or bill number per line. A blank term list includes every eligible bill.</p>
 <div class="grid"><label class="field">Whitelist terms<textarea id="terms" rows="4"></textarea></label><label class="field">Blacklisted bill numbers<textarea id="blocked" rows="4"></textarea></label></div>
@@ -49,7 +49,7 @@ el('save').onclick=()=>download('waleg-settings.json',profile());
 el('reset').onclick=()=>{setProfile(defaults.settings);el('profileStatus').textContent='Startup settings restored.';};
 document.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>{
  mode=b.dataset.mode;document.querySelectorAll('[data-mode]').forEach(v=>v.setAttribute('aria-pressed',v===b));
- el('bienField').hidden=mode!=='all';el('fromField').hidden=el('daysField').hidden=mode!=='hearings';
+ el('fromField').hidden=el('daysField').hidden=mode!=='hearings';
 });
 function child(parent,tag,text){const n=document.createElement(tag);n.textContent=text;parent.append(n);return n;}
 function result(u){
@@ -91,5 +91,5 @@ async function run(scope){
   }
  }catch(err){el('status').textContent=err.name==='AbortError'?'Search stopped.':err.message;}finally{el('sync').disabled=false;el('search').disabled=false;el('cancel').hidden=true;}
 };
-fetch('/defaults').then(r=>r.json()).then(d=>{defaults=d;setProfile(d.settings);el('bien').value=d.biennium;el('from').value=d.today;el('search').disabled=false;}).catch(e=>el('status').textContent=e.message);
+fetch('/defaults').then(r=>r.json()).then(d=>{defaults=d;setProfile(d.settings);for(const value of d.biennia)el('bien').add(new Option(value,value));el('from').value=d.today;el('search').disabled=false;}).catch(e=>el('status').textContent=e.message);
 </script></body></html>

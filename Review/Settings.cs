@@ -37,6 +37,16 @@ public sealed record Settings(string[] Whitelist, string[] Blacklist, string Pro
         return $"{start}-{(start + 1) % 100:00}";
     }
 
+    // Include the next session during December prefiling in even-numbered years.
+    public static string[] Biennia(DateOnly today)
+    {
+        int year = today.Year;
+        if (year % 2 == 0 && today.Month == 12) year++;
+        int latestStart = year % 2 == 0 ? year - 1 : year;
+        return Enumerable.Range(0, (latestStart - 1991) / 2 + 1)
+            .Select(offset => Biennium(latestStart - 2 * offset)).ToArray();
+    }
+
     public static DateTime PacificNow => TimeZoneInfo.ConvertTimeBySystemTimeZoneId(DateTimeOffset.UtcNow, "America/Los_Angeles").DateTime;
 }
 

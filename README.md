@@ -12,9 +12,9 @@ WALeg searches Washington Legislature bill text in a native Windows WPF desktop 
 
 The default folder on Windows is **%LOCALAPPDATA%/WALeg/Bills**. **Open Bills folder** opens it in Explorer. Set **WALEG_BILLS_DIR** to an absolute directory before launching to choose a different location for all three interfaces.
 
-Each revision lives under **Bills / bill number / biennium / UTC capture timestamp and identifier** with **bill.html**, **bill.txt**, and **metadata.json**. Metadata records the official bill ID, document name, version label, source URL, official modification time, capture time and SHA-256 of the decoded HTML. Different biennia can reuse a number. The local index records current prefiled membership at the last sync.
+Each revision lives under **Bills / biennium / bill number / UTC capture timestamp and identifier** with **bill.html**, **bill.txt**, and **metadata.json**. Metadata records the official bill ID, document name, version label, source URL, official modification time, capture time and SHA-256 of the decoded HTML. Different biennia can reuse a number. Existing bill-number-first folders are readable offline and move to the new layout on the next sync. The local index records current prefiled membership at the last sync.
 
-Sync fetches the current prefiled feed and revisits previously tracked families for new published versions, including after introduction. It ignores whitelist and blacklist settings. A named substitute or a change to an existing document is captured separately. HTTP validators and content hashes avoid duplicate copies on repeated runs. Only revisions available when a sync runs can be captured. Both local scopes search every captured revision of eligible bills. A profile change takes effect on your next search, without a download.
+Sync fetches the current prefiled feed and revisits previously tracked families for new published versions, including after introduction. It ignores whitelist and blacklist settings. A named substitute or a change to an existing document is captured separately. HTTP validators and content hashes avoid duplicate copies on repeated runs. Only revisions available when a sync runs can be captured. The biennium selector applies to all four search scopes. It opens on the newest period and lists earlier periods back to 1991–92. On December 1 of each even-numbered year (Pacific time), the upcoming biennium becomes the default for prefiling. Sync still checks all tracked families. Both local scopes search every captured revision of eligible bills in the selected biennium. A profile change takes effect on your next search, without a download.
 
 Only one sync can write an archive at a time. Local searches read the last published index while sync is running. Partial retrievals are reported in Activity and at the CLI. Previously saved versions survive an empty feed or a retrieval failure. If a run is interrupted, the next sync recovers completed copies before publishing the index.
 
@@ -29,7 +29,7 @@ Run these from the extracted folder. In PowerShell prefix the launcher with .\ a
 .\WALeg.cmd hearings --days 14 --settings ".\my-settings.json"
 .\WALeg.cmd all --biennium 2025-26
 .\WALeg.cmd all --biennium 2025-26 --bill 1386
-.\WALeg.cmd hearings --from 2025-01-20 --days 1 --bill 5062 --browse
+.\WALeg.cmd hearings --biennium 2025-26 --from 2025-01-20 --days 1 --bill 5062 --browse
 .\WALeg.cmd all --bill 1386 --biennium 2025-26 --json > matches.jsonl
 .\WALeg.cmd ui --settings ".\my-settings.json"
 ```
@@ -38,7 +38,7 @@ On macOS or Linux substitute `dotnet run/WALeg.dll` for the Windows launcher. `h
 
 ## Search behavior
 
-- **Prefiled** searches locally using membership at the most recent sync. **Archive** searches all tracked families across biennia.
+- **Prefiled** searches locally using membership at the most recent sync. **Archive** searches all tracked families in the selected biennium.
 - **Public hearings** defaults to the next 14 calendar days in Washington, including the rest of today. It skips cancelled meetings and executive sessions. Historical date ranges are available for replay. Each result shows the committee, Pacific time, room, agenda note, and published version. A proposed substitute mentioned only in an agenda note can differ from the published bill linked in the results. Check the agenda note when reviewing hearing text.
 - **All bills** queries the official Bills document class for one biennium, including original, substitute, engrossed and final versions. Results are per published version so earlier wording remains searchable. Supply a bill number to narrow the query. The first biennium-wide search may download thousands of documents. Results arrive while it runs. Stop it in the UI or press Ctrl+C. Subsequent searches reuse texts cached by official URL and modification timestamp in your local application data folder under WALeg/text.
 - **Whitelist** uses case-insensitive, literal whole words and phrases. Any one match qualifies. Whitespace can span lines. Add both singular and plural terms if needed. Each hit includes an excerpt from the document body. A blank whitelist or **--browse** includes every eligible version.

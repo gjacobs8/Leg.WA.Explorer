@@ -15,7 +15,7 @@ public sealed class BillText(HttpClient http, string cache, string? archiveRoot 
     {
         if (!Regex.IsMatch(doc.Biennium,@"^\d{4}-\d{2}$") || !Regex.IsMatch(doc.Revision ?? "",@"^[0-9TZ]+-[a-f0-9]{8}$")
             || file is not ("bill.txt" or "bill.html" or "metadata.json")) throw new InvalidDataException("Invalid archived revision.");
-        return Path.Combine(ArchiveRoot,Settings.BillNumber(doc.BillId),doc.Biennium,doc.Revision!,file);
+        return Path.Combine(ArchiveRoot,doc.Biennium,Settings.BillNumber(doc.BillId),doc.Revision!,file);
     }
 
     public static Uri OfficialUri(string raw)
@@ -28,7 +28,17 @@ public sealed class BillText(HttpClient http, string cache, string? archiveRoot 
 
     public async Task<string> ReadAsync(Document doc, CancellationToken ct)
     {
-        if(doc.Revision!=null) return await File.ReadAllTextAsync(SnapshotFile(doc,"bill.txt"),ct);
+        if(doc.Revision!=null)
+        {
+            string current=SnapshotFile(doc,"bill.txt");
+            if(!File.Exists(current))
+            {
+                string legacy=Path.Combine(ArchiveRoot,Settings.BillNumber(doc.BillId),doc.Biennium,doc.Revision,"bill.txt");
+                try { return await File.ReadAllTextAsync(legacy,ct); }
+                catch(IOException) when(File.Exists(current)) { /* Sync moved this revision during the read. */ }
+            }
+            return await File.ReadAllTextAsync(current,ct);
+        }
         var uri = OfficialUri(doc.Url);
         Directory.CreateDirectory(cache);
         string key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes("v1|" + uri + "|" + doc.Modified)));

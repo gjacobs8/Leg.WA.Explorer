@@ -27,10 +27,42 @@ public sealed class BillArchive(LegislatureClient api, BillText texts)
             ?? throw new InvalidDataException("Invalid archive index.");
     }
 
+    private IEnumerable<string> MigrateLegacyRevisions(CancellationToken ct)
+    {
+        foreach (var numberDir in Directory.GetDirectories(Root))
+        {
+            if (!Regex.IsMatch(Path.GetFileName(numberDir), @"^[0-9]{4}$")) continue;
+            foreach (var sessionDir in Directory.GetDirectories(numberDir))
+            {
+                string biennium = Path.GetFileName(sessionDir);
+                if (!Regex.IsMatch(biennium, @"^[0-9]{4}-[0-9]{2}$")) continue;
+                foreach (var oldDir in Directory.GetDirectories(sessionDir))
+                {
+                    ct.ThrowIfCancellationRequested();
+                    string revision = Path.GetFileName(oldDir);
+                    if (!Regex.IsMatch(revision, @"^[0-9TZ]+-[a-f0-9]{8}$")) continue;
+                    string parent = Path.Combine(Root,biennium,Path.GetFileName(numberDir));
+                    string dest = Path.Combine(parent,revision);
+                    if (Directory.Exists(dest))
+                    {
+                        yield return $"Both archive paths exist for {biennium} bill {Path.GetFileName(numberDir)}, revision {revision}. Both copies were retained.";
+                        continue;
+                    }
+                    Directory.CreateDirectory(parent);
+                    Directory.Move(oldDir,dest);
+                }
+                if (!Directory.EnumerateFileSystemEntries(sessionDir).Any()) Directory.Delete(sessionDir);
+            }
+            if (!Directory.EnumerateFileSystemEntries(numberDir).Any()) Directory.Delete(numberDir);
+        }
+    }
+
     public async IAsyncEnumerable<Update> SyncAsync([EnumeratorCancellation] CancellationToken ct = default)
     {
         Directory.CreateDirectory(Root);
         using var writer = new FileStream(Path.Combine(Root,"sync.lock"),FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None);
+        int migrationWarnings=0;
+        foreach(var warning in MigrateLegacyRevisions(ct)){migrationWarnings++;yield return new("warning",warning);}
         var index = await ReadIndex(ct);
         // A cancelled run can leave complete snapshots ahead of the last published index.
         var known=index.Entries.Select(e=>texts.SnapshotFile(e.Doc,"metadata.json")).ToHashSet();
@@ -45,7 +77,7 @@ public sealed class BillArchive(LegislatureClient api, BillText texts)
         var feed = await api.GetPrefiledLegislationAsync(ct);
         var current = feed.Root!.Elements().Select(e => new ArchivedBill(Field(e,"Biennium"),Settings.BillNumber(Field(e,"BillNumber")))).Distinct().ToList();
         var tracked = current.Union(index.Tracked).Union(recovered.Select(e=>new ArchivedBill(e.Doc.Biennium,Settings.BillNumber(e.Doc.BillId)))).ToList();
-        int added=0, errors=0;
+        int added=0, errors=migrationWarnings;
         var entries=index.Entries;
         foreach (var bill in tracked)
         {
@@ -125,6 +157,7 @@ public sealed class BillArchive(LegislatureClient api, BillText texts)
         {
             ct.ThrowIfCancellationRequested();
             var doc=entry.Doc;
+            if(doc.Biennium!=query.Biennium) continue;
             string num=Settings.BillNumber(doc.BillId);
             if(blocked.Contains(num) || only!=null && only!=num) continue;
             if(query.Mode=="prefiled" && !current.Contains(new(doc.Biennium,num))) continue;

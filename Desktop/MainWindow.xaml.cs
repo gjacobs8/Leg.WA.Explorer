@@ -30,7 +30,8 @@ public partial class MainWindow : Window
         reviewer=new(new LegislatureClient(http),texts);
         Results.ItemsSource=rows;
         FromDate.SelectedDate=Settings.PacificNow.Date;
-        Biennium.Text=Settings.Biennium(Settings.PacificNow.Year);
+        Biennium.ItemsSource=Settings.Biennia(DateOnly.FromDateTime(Settings.PacificNow));
+        Biennium.SelectedIndex=0;
         Load(Path.Combine(AppContext.BaseDirectory,"settings.json"));
         Closed+=(_,_)=>{active?.Cancel();http.Dispose();};
     }
@@ -46,8 +47,7 @@ public partial class MainWindow : Window
     }
     private void ScopeChanged(object sender,SelectionChangedEventArgs e)
     {
-        if(BienPanel==null)return;
-        BienPanel.Visibility=Scope.SelectedIndex==3?Visibility.Visible:Visibility.Collapsed;
+        if(DatePanel==null || DaysPanel==null)return;
         DatePanel.Visibility=DaysPanel.Visibility=Scope.SelectedIndex==2?Visibility.Visible:Visibility.Collapsed;
     }
     private async Task Work(Func<CancellationToken,Task> action)
@@ -68,7 +68,7 @@ public partial class MainWindow : Window
     private async void SearchClick(object sender,RoutedEventArgs e)=>await Work(async ct=>{
         var profile=settings??throw new InvalidOperationException("Select a valid settings file.");
         string mode=modes[Scope.SelectedIndex];
-        var query=new Search(mode,Biennium.Text,DateOnly.FromDateTime(FromDate.SelectedDate??Settings.PacificNow),
+        var query=new Search(mode,(string)Biennium.SelectedItem,DateOnly.FromDateTime(FromDate.SelectedDate??Settings.PacificNow),
             mode=="hearings"?int.Parse(Days.Text):14,string.IsNullOrWhiteSpace(Bill.Text)?null:Bill.Text.Trim(),Browse.IsChecked==true);
         rows.Clear();Log.Clear();Status.Text="Searching…";
         await foreach(var u in reviewer.RunAsync(query,profile,ct)){Show(u);if(u.Result!=null)rows.Add(u.Result);}

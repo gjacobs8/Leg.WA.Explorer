@@ -30,7 +30,7 @@ internal static class BrowserUi
             await next();
         });
         app.MapGet("/", () => Results.Content(page,"text/html; charset=utf-8"));
-        app.MapGet("/defaults", () => new { settings, today = DateOnly.FromDateTime(Settings.PacificNow), biennium = Settings.Biennium(Settings.PacificNow.Year) });
+        app.MapGet("/defaults", () => new { settings, today = DateOnly.FromDateTime(Settings.PacificNow), biennia = Settings.Biennia(DateOnly.FromDateTime(Settings.PacificNow)) });
         app.MapPost("/search", async (SearchRequest req, HttpContext ctx) => {
             ctx.Response.ContentType = "application/x-ndjson";
             var token = ctx.RequestAborted;

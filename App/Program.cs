@@ -13,9 +13,9 @@ internal static class Program
         WALeg ui [--settings FILE]
         WALeg all [--biennium 2025-26] [--bill 1386] [--settings FILE] [--browse] [--json]
         WALeg sync-prefiled [--json]
-        WALeg archive [--bill 1386] [--browse] [--settings FILE] [--json]
-        WALeg prefiled [--bill 1386] [--settings FILE] [--browse] [--json]
-        WALeg hearings [--from YYYY-MM-DD] [--days 14] [--bill 1386] [--settings FILE] [--browse] [--json]
+        WALeg archive [--biennium 2025-26] [--bill 1386] [--browse] [--settings FILE] [--json]
+        WALeg prefiled [--biennium 2025-26] [--bill 1386] [--settings FILE] [--browse] [--json]
+        WALeg hearings [--biennium 2025-26] [--from YYYY-MM-DD] [--days 14] [--bill 1386] [--settings FILE] [--browse] [--json]
         WALeg score --bill 1386 --version 1386 [--biennium 2025-26] [--prompt TEXT] [--settings FILE]
         Add --revision ID to score an exact archived copy offline before sending it to OpenAI.
         --version is the document name printed for each match. score sends that version to OpenAI.
@@ -32,7 +32,7 @@ internal static class Program
             string cmd = args.FirstOrDefault() ?? "ui";
             if (cmd is "help" or "--help" or "-h") { Console.WriteLine(Help); return 0; }
             string options = cmd switch {
-                "sync-prefiled" => "json", "ui" => "settings", "archive" or "prefiled" => "settings bill browse json", "hearings" => "settings bill from days browse json",
+                "sync-prefiled" => "json", "ui" => "settings", "archive" or "prefiled" => "settings biennium bill browse json", "hearings" => "settings biennium bill from days browse json",
                 "all" => "settings biennium bill browse json", "score" => "settings biennium bill version prompt revision",
                 _ => throw new ArgumentException(Help) };
             var opt = new Dictionary<string,string>();
@@ -68,7 +68,7 @@ internal static class Program
             var scoring = new Scoring(http,texts);
             if (cmd == "ui") { await BrowserUi.Run(settings,reviewer,scoring,stop.Token); return 0; }
             DateOnly today = DateOnly.FromDateTime(Settings.PacificNow);
-            var query = new Search(cmd == "score" ? (opt.ContainsKey("revision") ? "archive" : "all") : cmd,opt.GetValueOrDefault("biennium",Settings.Biennium(today.Year)),
+            var query = new Search(cmd == "score" ? (opt.ContainsKey("revision") ? "archive" : "all") : cmd,opt.GetValueOrDefault("biennium",Settings.Biennia(today)[0]),
                 opt.TryGetValue("from",out var date) ? DateOnly.ParseExact(date,"yyyy-MM-dd") : today,
                 opt.TryGetValue("days",out var days) ? int.Parse(days) : 14,opt.GetValueOrDefault("bill"),cmd=="score" || opt.ContainsKey("browse"));
             if (cmd=="score" && (query.Bill == null || !opt.ContainsKey("version"))) throw new ArgumentException("score requires --bill and --version.");

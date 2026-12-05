@@ -22,6 +22,8 @@ public sealed class Reviewer(LegislatureClient api, BillText texts)
     public async IAsyncEnumerable<Update> RunAsync(Search q, Settings settings,
         [EnumeratorCancellation] CancellationToken ct = default)
     {
+        if (q.Mode!="sync-prefiled" && (q.Biennium.Length != 7 || !int.TryParse(q.Biennium[..4], out var year) || year < 1991 ||
+            Settings.Biennium(year) != q.Biennium)) throw new ArgumentException("Use a biennium such as 2025-26.");
         if(q.Mode is "sync-prefiled" or "prefiled" or "archive")
         {
             var source=q.Mode=="sync-prefiled" ? Archive.SyncAsync(ct) : Archive.SearchAsync(q,settings,ct);
@@ -30,8 +32,6 @@ public sealed class Reviewer(LegislatureClient api, BillText texts)
         }
         if (q.Mode is not ("all" or "prefiled" or "hearings")) throw new ArgumentException("Choose all, prefiled or hearings.");
         if (q.Days is < 1 or > 90) throw new ArgumentException("Hearing range must be 1 to 90 days.");
-        if (q.Biennium.Length != 7 || !int.TryParse(q.Biennium[..4], out var year) || year < 1991 ||
-            Settings.Biennium(year) != q.Biennium) throw new ArgumentException("Use a biennium such as 2025-26.");
         var exclude = settings.Blacklist.Select(Settings.BillNumber).ToHashSet();
         string? only = q.Bill is null ? null : Settings.BillNumber(q.Bill);
         if (only != null && exclude.Contains(only)) { yield return new("done", "Bill excluded by your blacklist."); yield break; }
@@ -54,6 +54,7 @@ public sealed class Reviewer(LegislatureClient api, BillText texts)
                 if (agenda.Error != null) { errors++; yield return new("warning", $"{committee} {when:g}: {agenda.Error}"); continue; }
                 foreach (var item in agenda.Rows)
                 {
+                    if (Field(item,"Biennium") != q.Biennium) continue;
                     if (Field(item, "HearingType") != "Public" || Field(item, "BillId") == "") continue;
                     string num;
                     try { num = Settings.BillNumber(Field(item,"BillId")); }
