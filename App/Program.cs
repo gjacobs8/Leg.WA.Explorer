@@ -12,6 +12,7 @@ internal static class Program
         WALeg — Washington bill review
         WALeg ui [--settings FILE]
         WALeg all [--biennium 2025-26] [--bill 1386] [--settings FILE] [--browse] [--json]
+        WALeg sync-all [--biennium 2025-26] [--json]
         WALeg sync-prefiled [--json]
         WALeg archive [--biennium 2025-26] [--bill 1386] [--browse] [--settings FILE] [--json]
         WALeg prefiled [--biennium 2025-26] [--bill 1386] [--settings FILE] [--browse] [--json]
@@ -32,7 +33,7 @@ internal static class Program
             string cmd = args.FirstOrDefault() ?? "ui";
             if (cmd is "help" or "--help" or "-h") { Console.WriteLine(Help); return 0; }
             string options = cmd switch {
-                "sync-prefiled" => "json", "ui" => "settings", "archive" or "prefiled" => "settings biennium bill browse json", "hearings" => "settings biennium bill from days browse json",
+                "sync-all" => "biennium json", "sync-prefiled" => "json", "ui" => "settings", "archive" or "prefiled" => "settings biennium bill browse json", "hearings" => "settings biennium bill from days browse json",
                 "all" => "settings biennium bill browse json", "score" => "settings biennium bill version prompt revision",
                 _ => throw new ArgumentException(Help) };
             var opt = new Dictionary<string,string>();
@@ -53,10 +54,12 @@ internal static class Program
             using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(3) };
             var texts = new BillText(http,Path.Combine(DataDir,"text"));
             var reviewer = new Reviewer(new LegislatureClient(http),texts);
-            if(cmd=="sync-prefiled")
+            if(cmd is "sync-prefiled" or "sync-all")
             {
                 bool partial=false;
-                await foreach(var update in reviewer.Archive.SyncAsync(stop.Token))
+                var sync=cmd=="sync-prefiled" ? reviewer.Archive.SyncAsync(stop.Token)
+                    : reviewer.Archive.SyncAllAsync(opt.GetValueOrDefault("biennium",Settings.Biennia(DateOnly.FromDateTime(Settings.PacificNow))[0]),stop.Token);
+                await foreach(var update in sync)
                 {
                     partial |= update.Kind=="warning";
                     if(opt.ContainsKey("json")) Console.WriteLine(JsonSerializer.Serialize(update,Wire));

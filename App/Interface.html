@@ -29,7 +29,7 @@ article h3{margin:0;font:600 22px Georgia,serif}article p{margin:6px 0 10px}a{co
 <div class="actions"><label class="file">Load settings <input type="file" accept=".json,application/json" id="load"></label><button id="save">Download settings</button><button id="reset">Restore startup settings</button></div>
 <p id="profileStatus" role="status"></p></details>
 <div class="opts"><label><input id="browse" type="checkbox"> Include bills without a whitelist match</label></div>
-<div class="actions"><button class="primary" id="search" disabled>Search bills</button><button id="sync">Sync prefiled bills</button><button id="cancel" hidden>Stop search</button></div></section>
+<div class="actions"><button class="primary" id="search" disabled>Search bills</button><button id="sync" disabled>Sync prefiled bills</button><button id="cancel" hidden>Stop</button></div></section>
 <div class="resultsHead"><h2>Results</h2><span id="status" role="status">Choose a scope and search.</span></div><div id="warnings" role="alert"></div><div id="results"></div></main>
 <script>
 const el=id=>document.getElementById(id);
@@ -48,7 +48,7 @@ el('load').onchange=async e=>{try{const file=e.target.files[0];if(file){setProfi
 el('save').onclick=()=>download('waleg-settings.json',profile());
 el('reset').onclick=()=>{setProfile(defaults.settings);el('profileStatus').textContent='Startup settings restored.';};
 document.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>{
- mode=b.dataset.mode;document.querySelectorAll('[data-mode]').forEach(v=>v.setAttribute('aria-pressed',v===b));
+ mode=b.dataset.mode;updateSyncLabel();document.querySelectorAll('[data-mode]').forEach(v=>v.setAttribute('aria-pressed',v===b));
  el('fromField').hidden=el('daysField').hidden=mode!=='hearings';
 });
 function child(parent,tag,text){const n=document.createElement(tag);n.textContent=text;parent.append(n);return n;}
@@ -72,10 +72,16 @@ function result(u){
 }
 function post(url,data,signal){return fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data),signal});}
 el('cancel').onclick=()=>controller?.abort();
-el('sync').onclick=()=>run('sync-prefiled');
+function updateSyncLabel(syncing=false){
+ const target=mode==='prefiled'?'prefiled bills':'all '+el('bien').value+' bills';
+ el('sync').textContent=syncing?'Syncing '+target+'…':'Sync '+target;
+}
+el('bien').onchange=()=>updateSyncLabel();
+el('sync').onclick=()=>run(mode==='prefiled'?'sync-prefiled':'sync-all');
 el('search').onclick=()=>run(mode);
 async function run(scope){
- el('sync').disabled=true;
+ document.querySelectorAll('[data-mode]').forEach(b=>b.disabled=true);
+ el('bien').disabled=el('sync').disabled=true;updateSyncLabel(scope.startsWith('sync-'));
  el('results').replaceChildren();el('warnings').replaceChildren();el('search').disabled=true;el('cancel').hidden=false;el('status').textContent='Connecting…';controller=new AbortController();
  let count=0;
  try{
@@ -89,7 +95,7 @@ async function run(scope){
     else el('status').textContent=u.message;
    }
   }
- }catch(err){el('status').textContent=err.name==='AbortError'?'Search stopped.':err.message;}finally{el('sync').disabled=false;el('search').disabled=false;el('cancel').hidden=true;}
+ }catch(err){el('status').textContent=err.name==='AbortError'?'Stopped.':err.message;}finally{document.querySelectorAll('[data-mode]').forEach(b=>b.disabled=false);el('bien').disabled=el('sync').disabled=false;updateSyncLabel();el('search').disabled=false;el('cancel').hidden=true;}
 };
-fetch('/defaults').then(r=>r.json()).then(d=>{defaults=d;setProfile(d.settings);for(const value of d.biennia)el('bien').add(new Option(value,value));el('from').value=d.today;el('search').disabled=false;}).catch(e=>el('status').textContent=e.message);
+fetch('/defaults').then(r=>r.json()).then(d=>{defaults=d;setProfile(d.settings);for(const value of d.biennia)el('bien').add(new Option(value,value));el('from').value=d.today;updateSyncLabel();el('sync').disabled=false;el('search').disabled=false;}).catch(e=>el('status').textContent=e.message);
 </script></body></html>

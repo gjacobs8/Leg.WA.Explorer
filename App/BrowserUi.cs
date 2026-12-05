@@ -41,6 +41,7 @@ internal static class BrowserUi
             try
             {
                 var updates = req.Query.Mode=="sync-prefiled" ? reviewer.Archive.SyncAsync(token)
+                    : req.Query.Mode=="sync-all" ? reviewer.Archive.SyncAllAsync(req.Query.Biennium,token)
                     : reviewer.RunAsync(req.Query,Settings.Parse(req.Profile.GetRawText()),token);
                 await Emit(new { kind = "progress", message = "Reading Washington Legislature records…" });
                 await foreach (var u in updates)

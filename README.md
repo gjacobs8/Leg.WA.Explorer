@@ -6,7 +6,7 @@ WALeg searches Washington Legislature bill text in a native Windows WPF desktop 
 
 1. Install the **.NET 10 SDK** on Windows, or install the **.NET 10 Desktop Runtime** for WPF and the **ASP.NET Core Runtime 10** for the CLI/browser. Download from https://dotnet.microsoft.com/download/dotnet/10.0.
 2. Extract the ZIP and open **run/WALeg.Desktop.exe** on 64-bit Windows. **WALeg-Desktop.cmd** launches the same app. In Visual Studio open **WALeg.sln** and choose **Desktop** as the startup project. **WALeg-UI.cmd** still opens the browser interface.
-3. Click **Sync prefiled bills**. Then choose **Prefiled (local)** and **Search bills**. Use **Select settings…** for an alternate JSON profile. Select a row and click **Read full text** to read that archived copy. **Full archive (local)** also includes bills that have left prefiling.
+3. To download a complete biennium, choose **Full archive (local)**, select a biennium (for example **2025-26**), and click **Sync all 2025-26 bills**. Search the results with **Full archive (local)**. To download the current prefiled list, select **Prefiled (local)** and click **Sync prefiled bills**. The button names the active download until it finishes or you stop it. Then choose **Prefiled (local)** and **Search bills**. Use **Select settings…** for an alternate JSON profile. Select a row and click **Read full text** to read that archived copy. **Full archive (local)** also includes bills that have left prefiling.
 
 ## Local bill versions
 
@@ -14,7 +14,9 @@ The default folder on Windows is **%LOCALAPPDATA%/WALeg/Bills**. **Open Bills fo
 
 Each revision lives under **Bills / biennium / bill number / UTC capture timestamp and identifier** with **bill.html**, **bill.txt**, and **metadata.json**. Metadata records the official bill ID, document name, version label, source URL, official modification time, capture time and SHA-256 of the decoded HTML. Different biennia can reuse a number. Existing bill-number-first folders are readable offline and move to the new layout on the next sync. The local index records current prefiled membership at the last sync.
 
-Sync fetches the current prefiled feed and revisits previously tracked families for new published versions, including after introduction. It ignores whitelist and blacklist settings. A named substitute or a change to an existing document is captured separately. HTTP validators and content hashes avoid duplicate copies on repeated runs. Only revisions available when a sync runs can be captured. The biennium selector applies to all four search scopes. It opens on the newest period and lists earlier periods back to 1991–92. On December 1 of each even-numbered year (Pacific time), the upcoming biennium becomes the default for prefiling. Sync still checks all tracked families. Both local scopes search every captured revision of eligible bills in the selected biennium. A profile change takes effect on your next search, without a download.
+**Sync all bills** loads the selected biennium’s official Bills catalog and archives every numbered bill document, including substitutes and final versions. Sync ignores the search profile. A first full download can take time. Progress and individual retrieval failures appear in Activity. Repeat the command to check for revisions.
+
+**Sync prefiled bills** fetches the current prefiled feed and revisits previously tracked families for new published versions, including after introduction. It ignores whitelist and blacklist settings. A named substitute or a change to an existing document is captured separately. HTTP validators and content hashes avoid duplicate copies on repeated runs. Only revisions available when a sync runs can be captured. The biennium selector applies to all four search scopes. It opens on the newest period and lists earlier periods back to 1991–92. On December 1 of each even-numbered year (Pacific time), the upcoming biennium becomes the default for prefiling. Sync still checks all tracked families. Both local scopes search every captured revision of eligible bills in the selected biennium. A profile change takes effect on your next search, without a download.
 
 Only one sync can write an archive at a time. Local searches read the last published index while sync is running. Partial retrievals are reported in Activity and at the CLI. Previously saved versions survive an empty feed or a retrieval failure. If a run is interrupted, the next sync recovers completed copies before publishing the index.
 
@@ -23,6 +25,7 @@ Only one sync can write an archive at a time. Local searches read the last publi
 Run these from the extracted folder. In PowerShell prefix the launcher with .\ as shown.
 
 ```powershell
+.\WALeg.cmd sync-all --biennium 2025-26
 .\WALeg.cmd sync-prefiled
 .\WALeg.cmd prefiled
 .\WALeg.cmd archive --bill 1386 --browse
@@ -44,6 +47,12 @@ On macOS or Linux substitute `dotnet run/WALeg.dll` for the Windows launcher. `h
 - **Whitelist** uses case-insensitive, literal whole words and phrases. Any one match qualifies. Whitespace can span lines. Add both singular and plural terms if needed. Each hit includes an excerpt from the document body. A blank whitelist or **--browse** includes every eligible version.
 - **Blacklist** operates on the four-digit bill number during search and scoring. Archive sync downloads every tracked family. For example, **1386**, **HB 1386** and **SHB 1386** exclude the same bill family. The blacklist applies to every biennium searched with that profile, including browsing and scoring.
 - Retrieval failures are reported separately. The CLI returns 0 for a completed search, 2 for a failure or partial search, and 130 for keyboard cancellation. **--json** emits match, progress, warning and done records, one per line. Look at the final counts to distinguish a complete zero-match search from partial coverage.
+
+## WPF bill details and saved prompts
+
+Select a result to see its matched excerpts. Check **Read full text** to see that revision’s complete text. Uncheck it to restore the excerpts. **Copy bill to clipboard** copies the full text of the selected revision in either view.
+
+In **Concern score**, select a saved prompt from the dropdown or choose **New prompt**. Enter a name and text, then click **Save prompt**. Select a saved prompt, edit its text, and save under the same name to update it. A different name saves a separate copy. The editable text shown in the window is used when scoring. Named prompts are shared across desktop profiles in **%LOCALAPPDATA%/WALeg/prompts.json**; the settings profile supplies its own default.
 
 ## Optional concern scoring
 

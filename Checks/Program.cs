@@ -67,6 +67,25 @@ try
     Check(!Directory.Exists(oldDir) && Directory.GetDirectories(newDir).Length==2,"migrate both legacy revisions without duplicates");
     Check((await Run("prefiled",s)).All(u=>u.Result==null),"current prefiled membership");
     Check((await Run("archive",s with{Whitelist=[]})).Count(u=>u.Result!=null)==2,"history after introduction");
+    fake.Offline=false;
+    var full=new List<Update>();
+    await foreach(var u in review.Archive.SyncAllAsync("2023-24")) full.Add(u);
+    Check(full.Last().Message.Contains("3 bills checked, 3 new revisions, 0 retrieval issues"),"full biennium sync");
+    full.Clear();
+    await foreach(var u in review.Archive.SyncAllAsync("2023-24")) full.Add(u);
+    Check(full.Last().Message.Contains("0 new revisions"),"repeat full sync");
+    fake.Offline=true;
+    var archive=await Run("archive",s with{Blacklist=[],Whitelist=[]},"2023-24");
+    Check(archive.Count(u=>u.Result!=null)==3 && archive.Any(u=>u.Result?.Document.BillId=="HB 1999"),"offline non-prefiled bill and blacklisted bill");
+    Check((await Run("prefiled",s,"2023-24")).All(u=>u.Result==null),"full sync preserves prefiled membership");
+    Check((await Run("archive",s with{Whitelist=[]})).Count(u=>u.Result!=null)==2,"other biennium retained");
+    string promptPath=Path.Combine(tmp,"preferences","prompts.json");
+    var prompts=new PromptStore(promptPath);
+    prompts.Save("City costs","Check municipal costs.");
+    prompts.Save("Local authority","Review local control.");
+    prompts.Save("city costs","Check municipal costs and fees.");
+    var reopened=new PromptStore(promptPath).Read();
+    Check(reopened.Count==2 && reopened["City costs"].EndsWith("and fees."),"saved prompt creation, edit and reload");
     Console.WriteLine("Passed all workflow checks.");
 }
 finally{if(Directory.Exists(tmp)) Directory.Delete(tmp,true);}
@@ -104,6 +123,7 @@ sealed class Fixture : HttpMessageHandler
             "GetPrefiledLegislation"=>bill+bill.Replace("1386","1234"),
             "GetCommitteeMeetings"=>meeting+meeting.Replace("<AgendaId>1","<Cancelled>true</Cancelled><AgendaId>2"),
             "GetCommitteeMeetingItems" when url.Query=="?agendaId=1"=>item+item.Replace("Public","Executive"),
+            "GetAllDocumentsByClass" when ArchiveMode && url.Query.Contains("2023-24")=>doc+doc.Replace("1386","1234")+doc.Replace("1386","1999"),
             "GetAllDocumentsByClass"=>doc+doc.Replace("1386","1234"),
             "GetDocumentsByClass"=>doc+doc.Replace("1386","1234")+(hearingQuery && !ArchiveMode ? laterDocument : ""),
             "GetLegislativeStatusChangesByBillId" when url.Query.Contains("SHB%201386")=>"",

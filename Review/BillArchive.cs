@@ -10,7 +10,7 @@ using Washington.Legislature;
 namespace WALeg.Review;
 
 public sealed record ArchivedBill(string Biennium, string Number);
-public sealed record ArchiveEntry(Document Doc, string Hash, string? ETag, DateTimeOffset Saved);
+public sealed record ArchiveEntry(Document Doc, string Hash, string? ETag, DateTimeOffset Saved, bool FromFullSync = false);
 public sealed record ArchiveIndex(DateTimeOffset Synced, List<ArchivedBill> Current, List<ArchivedBill> Tracked, List<ArchiveEntry> Entries);
 
 public sealed class BillArchive(LegislatureClient api, BillText texts)
@@ -57,7 +57,19 @@ public sealed class BillArchive(LegislatureClient api, BillText texts)
         }
     }
 
-    public async IAsyncEnumerable<Update> SyncAsync([EnumeratorCancellation] CancellationToken ct = default)
+    public IAsyncEnumerable<Update> SyncAsync(CancellationToken ct = default) => SyncCore(null,ct);
+
+    public IAsyncEnumerable<Update> SyncAllAsync(string biennium,CancellationToken ct = default)
+    {
+        if (biennium?.Length!=7 || !int.TryParse(biennium[..4],out int start) || start<1991 || Settings.Biennium(start)!=biennium)
+            throw new ArgumentException("Use a biennium such as 2025-26.");
+        return SyncCore(biennium,ct);
+    }
+
+    private static Document ToDocument(XElement row,string biennium) => new(biennium,Field(row,"BillId"),
+        Field(row,"Name"),Field(row,"ShortFriendlyName"),Field(row,"HtmUrl"),Field(row,"HtmLastModifiedDate"));
+
+    private async IAsyncEnumerable<Update> SyncCore(string? biennium,[EnumeratorCancellation] CancellationToken ct)
     {
         Directory.CreateDirectory(Root);
         using var writer = new FileStream(Path.Combine(Root,"sync.lock"),FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None);
@@ -74,24 +86,50 @@ public sealed class BillArchive(LegislatureClient api, BillText texts)
             if(entry!=null && texts.SnapshotFile(entry.Doc,"metadata.json")==path) recovered.Add(entry);
         }
         index.Entries.AddRange(recovered.OrderBy(e=>e.Saved));
-        var feed = await api.GetPrefiledLegislationAsync(ct);
-        var current = feed.Root!.Elements().Select(e => new ArchivedBill(Field(e,"Biennium"),Settings.BillNumber(Field(e,"BillNumber")))).Distinct().ToList();
-        var tracked = current.Union(index.Tracked).Union(recovered.Select(e=>new ArchivedBill(e.Doc.Biennium,Settings.BillNumber(e.Doc.BillId)))).ToList();
+        var current=index.Current;
+        var tracked=index.Tracked.Union(recovered.Where(e=>!e.FromFullSync).Select(e=>
+            new ArchivedBill(e.Doc.Biennium,Settings.BillNumber(e.Doc.BillId)))).ToList();
+        Dictionary<ArchivedBill,List<Document>>? catalog=null;
+        if (biennium==null)
+        {
+            var feed=await api.GetPrefiledLegislationAsync(ct);
+            current=feed.Root!.Elements().Select(e=>new ArchivedBill(Field(e,"Biennium"),Settings.BillNumber(Field(e,"BillNumber")))).Distinct().ToList();
+            tracked=current.Union(tracked).ToList();
+        }
+        else
+        {
+            yield return new("progress",$"Reading the {biennium} bill document catalog…");
+            var listing=await api.GetAllDocumentsByClassAsync(biennium,"Bills",ct);
+            catalog=listing.Root!.Elements()
+                .Where(e=>Field(e,"Biennium") is "" || Field(e,"Biennium")==biennium)
+                .Select(e=>ToDocument(e,biennium))
+                .Where(d=>Regex.IsMatch(d.BillId,@"[0-9]{4}$"))
+                .DistinctBy(d=>(d.BillId,d.Name,d.Url))
+                .GroupBy(d=>new ArchivedBill(biennium,Settings.BillNumber(d.BillId)))
+                .ToDictionary(g=>g.Key,g=>g.ToList());
+            yield return new("progress",$"{catalog.Count} bills, {catalog.Values.Sum(v=>v.Count)} published versions.");
+        }
         int added=0, errors=migrationWarnings;
         var entries=index.Entries;
-        foreach (var bill in tracked)
+        IEnumerable<ArchivedBill> bills=catalog==null ? tracked : catalog.Keys;
+        int processed=0;
+        foreach (var bill in bills)
         {
             ct.ThrowIfCancellationRequested();
-            yield return new("progress",$"Checking {bill.Biennium} bill {bill.Number}…");
+            processed++;
+            yield return new("progress",catalog==null ? $"Checking {bill.Biennium} bill {bill.Number}…" : $"{biennium}: bill {processed} of {catalog.Count} ({bill.Number})");
             List<Document> documents=[];
             string? error=null;
             try
             {
                 if (!Regex.IsMatch(bill.Biennium,@"^\d{4}-\d{2}$")) throw new InvalidDataException("Unexpected biennium.");
-                var listing=await api.GetDocumentsByClassAsync(bill.Biennium,"Bills",bill.Number,ct);
-                documents=listing.Root!.Elements().Where(e=>Field(e,"BillId").EndsWith(bill.Number,StringComparison.Ordinal))
-                    .Select(e=>new Document(bill.Biennium,Field(e,"BillId"),Field(e,"Name"),Field(e,"ShortFriendlyName"),Field(e,"HtmUrl"),Field(e,"HtmLastModifiedDate")))
-                    .DistinctBy(d=>(d.Name,d.Url)).ToList();
+                if(catalog!=null) documents=catalog[bill];
+                else
+                {
+                    var listing=await api.GetDocumentsByClassAsync(bill.Biennium,"Bills",bill.Number,ct);
+                    documents=listing.Root!.Elements().Where(e=>Field(e,"BillId").EndsWith(bill.Number,StringComparison.Ordinal))
+                        .Select(e=>ToDocument(e,bill.Biennium)).DistinctBy(d=>(d.Name,d.Url)).ToList();
+                }
                 if (documents.Count==0) error="No bill HTML listed yet.";
             }
             catch(Exception ex) when (!ct.IsCancellationRequested) { error=ex.Message; }
@@ -99,7 +137,7 @@ public sealed class BillArchive(LegislatureClient api, BillText texts)
             foreach(var doc in documents)
             {
                 error=null;
-                try { if(await SaveRevision(doc,entries,ct)) added++; }
+                try { if(await SaveRevision(doc,entries,catalog!=null,ct)) added++; }
                 catch(Exception ex) when (!ct.IsCancellationRequested) { error=ex.Message; }
                 if(error!=null){ errors++; yield return new("warning",$"{doc.BillId} {doc.Name}: {error}"); }
             }
@@ -108,10 +146,11 @@ public sealed class BillArchive(LegislatureClient api, BillText texts)
         string tmp=IndexPath+".tmp";
         await File.WriteAllTextAsync(tmp,JsonSerializer.Serialize(updated,Settings.Json),ct);
         File.Move(tmp,IndexPath,true);
-        yield return new("done",$"{current.Count} currently prefiled, {tracked.Count} tracked, {added} new revisions, {errors} retrieval issues.");
+        string scope=catalog==null ? $"{current.Count} currently prefiled, {tracked.Count} tracked" : $"{biennium}: {catalog.Count} bills checked";
+        yield return new("done",$"{scope}, {added} new revisions, {errors} retrieval issues.");
     }
 
-    private async Task<bool> SaveRevision(Document doc,List<ArchiveEntry> entries,CancellationToken ct)
+    private async Task<bool> SaveRevision(Document doc,List<ArchiveEntry> entries,bool fromFullSync,CancellationToken ct)
     {
         var last=entries.LastOrDefault(e=>e.Doc.Biennium==doc.Biennium && e.Doc.BillId==doc.BillId && e.Doc.Name==doc.Name);
         bool intact=last!=null && File.Exists(texts.SnapshotFile(last.Doc,"bill.txt")) && File.Exists(texts.SnapshotFile(last.Doc,"bill.html"));
@@ -135,7 +174,7 @@ public sealed class BillArchive(LegislatureClient api, BillText texts)
         doc=doc with{Revision=saved.ToString("yyyyMMddTHHmmssfffffffZ")+"-"+Guid.NewGuid().ToString("N")[..8]};
         string dir=Path.GetDirectoryName(texts.SnapshotFile(doc,"bill.txt"))!;
         Directory.CreateDirectory(dir);
-        var entry=new ArchiveEntry(doc,hash,tag,saved);
+        var entry=new ArchiveEntry(doc,hash,tag,saved,fromFullSync);
         await File.WriteAllTextAsync(Path.Combine(dir,"bill.html"),html,ct);
         await File.WriteAllTextAsync(Path.Combine(dir,"bill.txt"),body,ct);
         await File.WriteAllTextAsync(Path.Combine(dir,"metadata.tmp"),JsonSerializer.Serialize(entry,Settings.Json),ct);
@@ -147,7 +186,7 @@ public sealed class BillArchive(LegislatureClient api, BillText texts)
     public async IAsyncEnumerable<Update> SearchAsync(Search query,Settings settings,[EnumeratorCancellation] CancellationToken ct=default)
     {
         var index=await ReadIndex(ct);
-        if(index.Synced==default){yield return new("warning","No local snapshot yet. Run Sync prefiled bills first.");yield break;}
+        if(index.Synced==default){yield return new("warning","No local snapshot yet. Sync bills first.");yield break;}
         var blocked=settings.Blacklist.Select(Settings.BillNumber).ToHashSet();
         var current=index.Current.ToHashSet();
         string? only=query.Bill==null?null:Settings.BillNumber(query.Bill);
