@@ -12,7 +12,7 @@ public sealed class Scoring(HttpClient http, BillText texts)
     public async Task<Report> ScoreAsync(Document doc, Settings s, string? apiKey, CancellationToken ct)
     {
         if (s.Blacklist.Select(Settings.BillNumber).Contains(Settings.BillNumber(doc.BillId)))
-            throw new ArgumentException("Bill excluded by your blacklist.");
+            throw new ArgumentException("Bill excluded by your ignore list.");
         if (string.IsNullOrWhiteSpace(apiKey)) throw new ArgumentException("Set OPENAI_API_KEY before starting WALeg.");
         string body = await texts.ReadAsync(doc, ct);
         var schema = new {

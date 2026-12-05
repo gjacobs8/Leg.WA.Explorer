@@ -22,24 +22,47 @@ article h3{margin:0;font:600 22px Georgia,serif}article p{margin:6px 0 10px}a{co
 <main><h1>Bill review</h1><section class="panel" aria-label="Bill search">
 <nav aria-label="Search scope"><button data-mode="prefiled" aria-pressed="true">Prefiled (local)</button><button data-mode="archive" aria-pressed="false">Full archive</button><button data-mode="hearings" aria-pressed="false">Public hearings</button><button data-mode="all" aria-pressed="false">All bills</button></nav>
 <div class="row"><label>Biennium<select id="bien"></select></label><label id="fromField" hidden>From (Pacific)<input type="date" id="from"></label><label id="daysField" hidden>Days ahead<input id="days" type="number" value="14" min="1" max="90"></label><label>Bill number (optional)<input id="bill" size="18" placeholder="e.g. HB 1386"></label></div>
+<label>List set <select id="sets"></select></label> <button id="newSet">New set</button>
 <details><summary>Search settings &amp; scoring prompt</summary>
 <p class="muted">Enter one term or bill number per line. A blank term list includes every eligible bill.</p>
-<div class="grid"><label class="field">Whitelist terms<textarea id="terms" rows="4"></textarea></label><label class="field">Blacklisted bill numbers<textarea id="blocked" rows="4"></textarea></label></div>
+<div class="grid"><label class="field">Search terms list<textarea id="terms" rows="4"></textarea></label><label class="field">Ignore list<textarea id="blocked" rows="4"></textarea></label><label class="field">Watch list<textarea id="watched" rows="4"></textarea></label></div>
 <label class="field">Concern scoring prompt<textarea id="prompt" rows="3"></textarea></label><label class="field">OpenAI model<input id="model"></label>
 <div class="actions"><label class="file">Load settings <input type="file" accept=".json,application/json" id="load"></label><button id="save">Download settings</button><button id="reset">Restore startup settings</button></div>
 <p id="profileStatus" role="status"></p></details>
-<div class="opts"><label><input id="browse" type="checkbox"> Include bills without a whitelist match</label></div>
+<div class="opts"><label><input id="browse" type="checkbox"> Include bills without a search term match</label> <label><input id="watchOnly" type="checkbox"> Watched bills only</label></div>
 <div class="actions"><button class="primary" id="search" disabled>Search bills</button><button id="sync" disabled>Sync prefiled bills</button><button id="cancel" hidden>Stop</button></div></section>
-<div class="resultsHead"><h2>Results</h2><span id="status" role="status">Choose a scope and search.</span></div><div id="warnings" role="alert"></div><div id="results"></div></main>
+<div class="resultsHead"><h2>Results</h2><button id="export" disabled>Export HTML</button><span id="status" role="status">Choose a scope and search.</span></div><div id="warnings" role="alert"></div><div id="results"></div></main>
 <script>
 const el=id=>document.getElementById(id);
 let mode='prefiled', defaults, controller;
 const parts=id=>el(id).value.split(/\r?\n/).map(v=>v.trim()).filter(Boolean);
-const profile=()=>({whitelist:parts('terms'),blacklist:parts('blocked'),prompt:el('prompt').value,model:el('model').value});
-function setProfile(s){
- if(![s.whitelist,s.blacklist].every(a=>Array.isArray(a)&&a.every(x=>typeof x==='string'))||typeof s.prompt!=='string'||typeof s.model!=='string')throw Error('Invalid profile. Expected whitelist, blacklist, prompt and model.');
- el('terms').value=s.whitelist.join('\n');el('blocked').value=s.blacklist.join('\n');el('prompt').value=s.prompt;el('model').value=s.model;
+let book,exportRows=[],exportSet='';
+function active(){return book.listSets.find(s=>s.name===book.activeSet);}
+function profile(){
+ Object.assign(active(),{searchTerms:parts('terms'),ignoreList:parts('blocked'),watchList:parts('watched')});
+ book.prompt=el('prompt').value;book.model=el('model').value;return book;
 }
+function showSet(){
+ const s=active();el('sets').replaceChildren(...book.listSets.map(v=>new Option(v.name,v.name)));
+ el('sets').value=s.name;el('terms').value=s.searchTerms.join('\n');el('blocked').value=s.ignoreList.join('\n');el('watched').value=s.watchList.join('\n');
+}
+function setProfile(s){
+ const sets=s.listSets??[{name:'Default',searchTerms:s.searchTerms??s.whitelist,ignoreList:s.ignoreList??s.blacklist,watchList:s.watchList??[]}];
+ if(!Array.isArray(sets)||!sets.length||!sets.every(v=>typeof v.name==='string'&&[v.searchTerms,v.ignoreList,v.watchList].every(Array.isArray))||typeof s.prompt!=='string'||typeof s.model!=='string')throw Error('Invalid list settings.');
+ const name=s.activeSet??sets[0].name;if(!sets.some(v=>v.name===name))throw Error('Unknown active set.');
+ book=structuredClone({activeSet:name,listSets:sets,prompt:s.prompt,model:s.model});
+ el('prompt').value=book.prompt;el('model').value=book.model;showSet();clearResults();
+}
+function clearResults(){exportRows=[];el('export').disabled=true;el('results').replaceChildren();}
+el('sets').onchange=()=>{profile();book.activeSet=el('sets').value;showSet();clearResults();};
+el('newSet').onclick=()=>{const name=window.prompt('New set name')?.trim();if(!name)return;
+ if(book.listSets.some(s=>s.name.toLowerCase()===name.toLowerCase())){el('profileStatus').textContent='Name already exists.';return;}
+ profile();book.listSets.push({name,searchTerms:[],ignoreList:[],watchList:[]});book.activeSet=name;showSet();clearResults();
+};
+el('export').onclick=async()=>{try{
+ const r=await post('/export',{setName:exportSet,results:exportRows});if(!r.ok)throw Error(await r.text());
+ const a=document.createElement('a'),url=URL.createObjectURL(await r.blob());a.href=url;a.download='WALeg-HTML.zip';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+}catch(e){el('status').textContent=e.message;}};
 function download(name,obj){
  const a=document.createElement('a'),url=URL.createObjectURL(new Blob([JSON.stringify(obj,null,2)],{type:'application/json'}));
  a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
@@ -53,6 +76,7 @@ document.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>{
 });
 function child(parent,tag,text){const n=document.createElement(tag);n.textContent=text;parent.append(n);return n;}
 function result(u){
+ exportRows.push(u.result);el('export').disabled=false;
  const row=u.result,d=row.document,a=child(el('results'),'article','');
  child(a,'h3',d.billId+' · '+d.version);if(row.title)child(a,'p',row.title);child(a,'small',d.biennium+'  /  Document '+d.name+(d.revision?'  /  Revision '+d.revision:''));
  for(const h of row.hearings){child(a,'p',h.timePacific.replace('T',' ')+' PT · '+h.committee+' · '+h.room);child(a,'p',h.agendaNote);}
@@ -82,10 +106,10 @@ el('search').onclick=()=>run(mode);
 async function run(scope){
  document.querySelectorAll('[data-mode]').forEach(b=>b.disabled=true);
  el('bien').disabled=el('sync').disabled=true;updateSyncLabel(scope.startsWith('sync-'));
- el('results').replaceChildren();el('warnings').replaceChildren();el('search').disabled=true;el('cancel').hidden=false;el('status').textContent='Connecting…';controller=new AbortController();
+ clearResults();exportSet=book.activeSet;el('sets').disabled=el('newSet').disabled=el('load').disabled=el('reset').disabled=true;el('warnings').replaceChildren();el('search').disabled=true;el('cancel').hidden=false;el('status').textContent='Connecting…';controller=new AbortController();
  let count=0;
  try{
-  const res=await post('/search',{query:{mode:scope,biennium:el('bien').value,from:el('from').value,days:Number(el('days').value),bill:el('bill').value.trim()||null,browse:el('browse').checked},profile:profile()},controller.signal);
+  const res=await post('/search',{query:{mode:scope,biennium:el('bien').value,from:el('from').value,days:Number(el('days').value),bill:el('bill').value.trim()||null,browse:el('browse').checked,watchOnly:el('watchOnly').checked},profile:profile()},controller.signal);
   if(!res.ok)throw Error('Search failed ('+res.status+'). Check the search fields.');
   const reader=res.body.pipeThrough(new TextDecoderStream()).getReader();let pending='';
   while(true){const chunk=await reader.read();if(chunk.done)break;pending+=chunk.value;
@@ -95,7 +119,7 @@ async function run(scope){
     else el('status').textContent=u.message;
    }
   }
- }catch(err){el('status').textContent=err.name==='AbortError'?'Stopped.':err.message;}finally{document.querySelectorAll('[data-mode]').forEach(b=>b.disabled=false);el('bien').disabled=el('sync').disabled=false;updateSyncLabel();el('search').disabled=false;el('cancel').hidden=true;}
+ }catch(err){el('status').textContent=err.name==='AbortError'?'Stopped.':err.message;}finally{el('sets').disabled=el('newSet').disabled=el('load').disabled=el('reset').disabled=false;document.querySelectorAll('[data-mode]').forEach(b=>b.disabled=false);el('bien').disabled=el('sync').disabled=false;updateSyncLabel();el('search').disabled=false;el('cancel').hidden=true;}
 };
 fetch('/defaults').then(r=>r.json()).then(d=>{defaults=d;setProfile(d.settings);for(const value of d.biennia)el('bien').add(new Option(value,value));el('from').value=d.today;updateSyncLabel();el('sync').disabled=false;el('search').disabled=false;}).catch(e=>el('status').textContent=e.message);
 </script></body></html>

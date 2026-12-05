@@ -8,11 +8,12 @@ using WALeg.Review;
 namespace WALeg.App;
 
 internal sealed record SearchRequest(Search Query, JsonElement Profile);
+internal sealed record ExportRequest(string SetName,Result[] Results);
 internal sealed record ScoreRequest(string DocumentKey, JsonElement Profile);
 
 internal static class BrowserUi
 {
-    public static async Task Run(Settings settings, Reviewer reviewer, Scoring scoring, CancellationToken ct)
+    public static async Task Run(ListSettings settings, Reviewer reviewer, Scoring scoring, CancellationToken ct)
     {
         var builder = WebApplication.CreateSlimBuilder();
         builder.WebHost.ConfigureKestrel(k => k.Listen(IPAddress.Loopback, 0));
@@ -56,6 +57,18 @@ internal static class BrowserUi
                 }
             }
             catch (Exception e) when (!token.IsCancellationRequested) { await Emit(new { kind="error", message=e.Message }); }
+        });
+        app.MapPost("/export",(ExportRequest req)=>{
+            string temp=Path.Combine(Path.GetTempPath(),"waleg-export-"+Guid.NewGuid());
+            try
+            {
+                string index=BillHtmlExport.Write(temp,req.Results,req.SetName);
+                using var bytes=new MemoryStream();
+                System.IO.Compression.ZipFile.CreateFromDirectory(Path.GetDirectoryName(index)!,bytes);
+                return Results.File(bytes.ToArray(),"application/zip","WALeg-HTML.zip");
+            }
+            catch(Exception e){return Results.BadRequest(e.Message);}
+            finally{if(Directory.Exists(temp))Directory.Delete(temp,true);}
         });
         app.MapPost("/score", async (ScoreRequest req, CancellationToken token) => {
             try

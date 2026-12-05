@@ -5,7 +5,7 @@ using Washington.Legislature;
 
 namespace WALeg.Review;
 
-public sealed record Search(string Mode, string Biennium, DateOnly From, int Days = 14, string? Bill = null, bool Browse = false);
+public sealed record Search(string Mode, string Biennium, DateOnly From, int Days = 14, string? Bill = null, bool Browse = false, bool WatchOnly = false);
 public sealed record Hearing(string TimePacific, string Committee, string Room, string AgendaNote, string AgendaBillId);
 public sealed record Document(string Biennium, string BillId, string Name, string Version, string Url, string Modified, string? Revision = null);
 public sealed record Result(Document Document, string Title, List<Hit> Hits, IReadOnlyList<Hearing> Hearings);
@@ -32,12 +32,13 @@ public sealed class Reviewer(LegislatureClient api, BillText texts)
         }
         if (q.Mode is not ("all" or "prefiled" or "hearings")) throw new ArgumentException("Choose all, prefiled or hearings.");
         if (q.Days is < 1 or > 90) throw new ArgumentException("Hearing range must be 1 to 90 days.");
+        var watch=settings.WatchList.ToHashSet();
         var exclude = settings.Blacklist.Select(Settings.BillNumber).ToHashSet();
         string? only = q.Bill is null ? null : Settings.BillNumber(q.Bill);
-        if (only != null && exclude.Contains(only)) { yield return new("done", "Bill excluded by your blacklist."); yield break; }
+        if (only != null && exclude.Contains(only)) { yield return new("done", "Bill excluded by your ignore list."); yield break; }
         var matcher = new TermMatcher(settings.Whitelist);
         var selected = new Dictionary<(string Biennium, string Number), List<Hearing>>();
-        bool Wanted(string num) => !exclude.Contains(num) && (only == null || only == num);
+        bool Wanted(string num) => !exclude.Contains(num) && (!q.WatchOnly || watch.Contains(num)) && (only == null || only == num);
         int errors = 0;
         if (q.Mode == "hearings")
         {
@@ -115,7 +116,7 @@ public sealed class Reviewer(LegislatureClient api, BillText texts)
                         continue;
                     }
                     scanned++;
-                    if (q.Browse || settings.Whitelist.Length == 0 || outcome.Hits.Count > 0)
+                    if (q.Browse || watch.Contains(doc.BillId[^4..]) || settings.Whitelist.Length == 0 || outcome.Hits.Count > 0)
                     {
                         matches++;
                         var hearings = agendas.GetValueOrDefault(doc.Name) ?? [];

@@ -187,6 +187,7 @@ public sealed class BillArchive(LegislatureClient api, BillText texts)
     {
         var index=await ReadIndex(ct);
         if(index.Synced==default){yield return new("warning","No local snapshot yet. Sync bills first.");yield break;}
+        var watch=settings.WatchList.ToHashSet();
         var blocked=settings.Blacklist.Select(Settings.BillNumber).ToHashSet();
         var current=index.Current.ToHashSet();
         string? only=query.Bill==null?null:Settings.BillNumber(query.Bill);
@@ -198,7 +199,7 @@ public sealed class BillArchive(LegislatureClient api, BillText texts)
             var doc=entry.Doc;
             if(doc.Biennium!=query.Biennium) continue;
             string num=Settings.BillNumber(doc.BillId);
-            if(blocked.Contains(num) || only!=null && only!=num) continue;
+            if(blocked.Contains(num) || query.WatchOnly && !watch.Contains(num) || only!=null && only!=num) continue;
             if(query.Mode=="prefiled" && !current.Contains(new(doc.Biennium,num))) continue;
             string? body=null,error=null;
             try { body=await texts.ReadAsync(doc,ct); }
@@ -206,7 +207,7 @@ public sealed class BillArchive(LegislatureClient api, BillText texts)
             if(error!=null){errors++;yield return new("warning",$"{doc.BillId} {doc.Revision}: {error}");continue;}
             count++;
             var hits=terms.Find(body!);
-            if(!query.Browse && settings.Whitelist.Length!=0 && hits.Count==0) continue;
+            if(!query.Browse && !watch.Contains(num) && settings.Whitelist.Length!=0 && hits.Count==0) continue;
             matched++;
             yield return new("match",doc.BillId,new(doc,Reviewer.Title(body!),hits,[]));
         }

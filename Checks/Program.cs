@@ -79,6 +79,26 @@ try
     Check(archive.Count(u=>u.Result!=null)==3 && archive.Any(u=>u.Result?.Document.BillId=="HB 1999"),"offline non-prefiled bill and blacklisted bill");
     Check((await Run("prefiled",s,"2023-24")).All(u=>u.Result==null),"full sync preserves prefiled membership");
     Check((await Run("archive",s with{Whitelist=[]})).Count(u=>u.Result!=null)==2,"other biennium retained");
+    var legacy=ListSettings.Parse("""{"whitelist":["Tax fee"],"blacklist":["HB 1234"],"prompt":"Review","model":"test"}""");
+    var taxes=legacy.WithSet(null,new("Taxes",["never matches"],[],["HB 1386","1386"]));
+    Check(taxes.Find("Default").IgnoreList.SequenceEqual(["1234"]) && taxes.Find("Taxes").WatchList.SequenceEqual(["1386"]),"separate sets and legacy format");
+    string listFile=Path.Combine(tmp,"lists.json");
+    File.WriteAllText(listFile,"original");
+    taxes.Save(listFile,"original");
+    var restored=ListSettings.Parse(File.ReadAllText(listFile));
+    Check(restored.ActiveSet=="Taxes" && restored.For().WatchList.SequenceEqual(["1386"]),"set persistence");
+    var watched=await Run("archive",restored.For(),"2023-24");
+    Check(watched.Count(u=>u.Result!=null)==1 && watched.Single(u=>u.Result!=null).Result!.Document.BillId=="HB 1386","watched bills bypass search terms");
+    var moved=taxes.Find("Taxes").Classify("SHB 1386",false);
+    Check(moved.WatchList.Length==0 && moved.IgnoreList.SequenceEqual(["1386"]),"quick classification moves across lists");
+    await foreach(var u in review.RunAsync(new("archive","2023-24",now,Browse:true,WatchOnly:true),restored.For()))
+        if(u.Result!=null) Check(u.Result.Document.BillId=="HB 1386","watch-only browsing");
+    var exportRows=both.Where(u=>u.Result!=null).Select(u=>u.Result! with{Title="A < B & C"}).ToArray();
+    string page=BillHtmlExport.Write(tmp,exportRows,"Taxes");
+    string indexHtml=File.ReadAllText(page);
+    string detail=File.ReadAllText(Path.Combine(Path.GetDirectoryName(page)!,"2025-26-1386.html"));
+    Check(indexHtml.Contains("BillNumber=1386&amp;Year=2025") && indexHtml.Contains("2025-26-1386.html") &&
+        detail.Contains("A &lt; B &amp; C") && versions.All(v=>detail.Contains(v.Revision!)),"HTML index, official link, encoded text and grouped revisions");
     string promptPath=Path.Combine(tmp,"preferences","prompts.json");
     var prompts=new PromptStore(promptPath);
     prompts.Save("City costs","Check municipal costs.");

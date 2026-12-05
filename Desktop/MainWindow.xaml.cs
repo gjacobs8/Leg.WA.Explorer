@@ -23,6 +23,10 @@ public partial class MainWindow : Window
     private CancellationTokenSource? preview;
     private bool copying;
     private Settings? settings;
+    private ListSettings? lists;
+    private string settingsFile="", originalJson="";
+    private bool updatingSets;
+    private string resultSet="";
     private CancellationTokenSource? active;
     private Report? report;
     private readonly string[] modes=["prefiled","archive","hearings","all"];
@@ -43,9 +47,96 @@ public partial class MainWindow : Window
     }
     private void Load(string path)
     {
-        try { settings=Settings.Parse(File.ReadAllText(path)); RefreshPrompts(ProfilePrompt); ProfileName.Text=Path.GetFileName(path); ProfileName.ToolTip=path; }
+        try
+        {
+            string json=File.ReadAllText(path);
+            var book=ListSettings.Parse(json);
+            settingsFile=path; originalJson=json;
+            ApplyLists(book,true);
+            RefreshPrompts(ProfilePrompt);
+            ProfileName.Text=Path.GetFileName(path); ProfileName.ToolTip=path;
+        }
         catch(Exception ex){Status.Text=ex.Message;}
     }
+    private void ApplyLists(ListSettings book,bool clearResults)
+    {
+        lists=book; settings=book.For();
+        updatingSets=true;
+        try{Sets.ItemsSource=book.ListSets.Select(s=>s.Name).ToArray();Sets.SelectedItem=book.ActiveSet;}
+        finally{updatingSets=false;}
+        if(clearResults){rows.Clear();resultSet=book.ActiveSet;}
+    }
+
+    private bool SaveLists(ListSettings book,bool clearResults)
+    {
+        try
+        {
+            originalJson=book.Save(settingsFile,originalJson);
+            ApplyLists(book,clearResults);
+            Status.Text=$"Saved list set: {book.ActiveSet}";
+            return true;
+        }
+        catch(Exception ex){Status.Text=ex.Message;return false;}
+    }
+    private void SetChanged(object sender,SelectionChangedEventArgs e)
+    {
+        if(updatingSets || lists==null || Sets.SelectedItem is not string name || name==lists.ActiveSet)return;
+        if(!SaveLists(lists with{ActiveSet=name},true)) ApplyLists(lists,false);
+    }
+    private void EditSet(object sender,RoutedEventArgs e)=>OpenEditor(false);
+    private void NewSet(object sender,RoutedEventArgs e)=>OpenEditor(true);
+    private void OpenEditor(bool create)
+    {
+        if(lists==null)return;
+        var edit=new ListEditor(lists,create){Owner=this};
+        if(edit.ShowDialog()==true && edit.Edited!=null)SaveLists(edit.Edited,true);
+    }
+    private void DeleteSet(object sender,RoutedEventArgs e)
+    {
+        if(lists==null)return;
+        if(lists.ListSets.Length==1){Status.Text="Keep at least one list set.";return;}
+        if(MessageBox.Show(this,$"Delete the {lists.ActiveSet} list set?","Delete list set",MessageBoxButton.YesNo)!=MessageBoxResult.Yes)return;
+        var rest=lists.ListSets.Where(s=>s.Name!=lists.ActiveSet).ToArray();
+        SaveLists(lists with{ListSets=rest,ActiveSet=rest[0].Name},true);
+    }
+    private void ResultRowLoaded(object sender,DataGridRowEventArgs e)
+    {
+        var menu=new ContextMenu();
+        var ignore=new MenuItem{Header="Add to Ignore list"};
+        var watch=new MenuItem{Header="Add to Watch list"};
+        ignore.Click+=IgnoreBill;
+        watch.Click+=WatchBill;
+        menu.Items.Add(ignore);
+        menu.Items.Add(watch);
+        e.Row.ContextMenu=menu;
+    }
+    private void IgnoreBill(object sender,RoutedEventArgs e)=>Classify(sender,false);
+    private void WatchBill(object sender,RoutedEventArgs e)=>Classify(sender,true);
+    private void Classify(object sender,bool watch)
+    {
+        if(lists==null || sender is not MenuItem item || ItemsControl.ItemsControlFromItemContainer(item) is not ContextMenu menu ||
+            menu.PlacementTarget is not DataGridRow {Item:Result row})return;
+        var set=lists.Find(lists.ActiveSet);
+        string num=Settings.BillNumber(row.Document.BillId);
+        if(!SaveLists(lists.WithSet(set.Name,set.Classify(num,watch)),false))return;
+        if(!watch)foreach(var r in rows.Where(r=>Settings.BillNumber(r.Document.BillId)==num).ToArray())rows.Remove(r);
+        Status.Text=$"{row.Document.BillId} added to the {(watch?"watch":"ignore")} list in {set.Name}.";
+    }
+    private async void ExportHtml(object sender,RoutedEventArgs e)
+    {
+        if(rows.Count==0){Status.Text="Search for bills before exporting.";return;}
+        var picker=new OpenFolderDialog{Title="Choose where to export the bill list"};
+        if(picker.ShowDialog(this)!=true)return;
+        var snapshot=Results.Items.OfType<Result>().ToArray();
+        string name=resultSet;
+        try
+        {
+            string index=await Task.Run(()=>BillHtmlExport.Write(picker.FolderName,snapshot,name));
+            Status.Text=$"Exported {index}";Open(index);
+        }
+        catch(Exception ex){Status.Text=ex.Message;}
+    }
+
     private void RefreshPrompts(string selected)
     {
         savedPrompts=promptStore.Read();
@@ -98,11 +189,11 @@ public partial class MainWindow : Window
     {
         if(active!=null)return;
         using var token=new CancellationTokenSource();active=token;
-        SearchButton.IsEnabled=Scope.IsEnabled=Biennium.IsEnabled=SyncButton.IsEnabled=ProfileButton.IsEnabled=ScoreButton.IsEnabled=false;StopButton.IsEnabled=true;
+        SetActions.IsEnabled=SearchButton.IsEnabled=Scope.IsEnabled=Biennium.IsEnabled=SyncButton.IsEnabled=ProfileButton.IsEnabled=ScoreButton.IsEnabled=false;StopButton.IsEnabled=true;
         try {await action(token.Token);}
         catch(OperationCanceledException) when(token.IsCancellationRequested){Status.Text="Stopped.";}
         catch(Exception ex){Status.Text=ex.Message;Log.AppendText(ex.Message+Environment.NewLine);}
-        finally{active=null;SearchButton.IsEnabled=Scope.IsEnabled=Biennium.IsEnabled=SyncButton.IsEnabled=ProfileButton.IsEnabled=ScoreButton.IsEnabled=true;StopButton.IsEnabled=false;}
+        finally{active=null;SetActions.IsEnabled=SearchButton.IsEnabled=Scope.IsEnabled=Biennium.IsEnabled=SyncButton.IsEnabled=ProfileButton.IsEnabled=ScoreButton.IsEnabled=true;StopButton.IsEnabled=false;}
     }
     private void Stop(object sender,RoutedEventArgs e)=>active?.Cancel();
     private void UpdateSyncLabel(bool syncing=false)
@@ -124,9 +215,14 @@ public partial class MainWindow : Window
         var profile=settings??throw new InvalidOperationException("Select a valid settings file.");
         string mode=modes[Scope.SelectedIndex];
         var query=new Search(mode,(string)Biennium.SelectedItem,DateOnly.FromDateTime(FromDate.SelectedDate??Settings.PacificNow),
-            mode=="hearings"?int.Parse(Days.Text):14,string.IsNullOrWhiteSpace(Bill.Text)?null:Bill.Text.Trim(),Browse.IsChecked==true);
-        rows.Clear();Log.Clear();Status.Text="Searching…";
-        await foreach(var u in reviewer.RunAsync(query,profile,ct)){Show(u);if(u.Result!=null)rows.Add(u.Result);}
+            mode=="hearings"?int.Parse(Days.Text):14,string.IsNullOrWhiteSpace(Bill.Text)?null:Bill.Text.Trim(),Browse.IsChecked==true,WatchOnly.IsChecked==true);
+        rows.Clear();resultSet=lists!.ActiveSet;Log.Clear();Status.Text="Searching…";
+        await foreach(var u in reviewer.RunAsync(query,profile,ct))
+        {
+            Show(u);
+            if(u.Result is {} row && !settings!.Blacklist.Contains(Settings.BillNumber(row.Document.BillId)))
+                rows.Add(row);
+        }
     });
     private void Show(Update u)
     {

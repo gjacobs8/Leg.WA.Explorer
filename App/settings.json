@@ -1,6 +1,51 @@
 {
-  "whitelist": ["tax", "taxes", "fee", "fees", "local government"],
-  "blacklist": [],
+  "activeSet": "Default",
+  "listSets": [
+    {
+      "name": "Default",
+      "searchTerms": [
+        "tax",
+        "taxes",
+        "fee",
+        "fees",
+        "local government"
+      ],
+      "ignoreList": [],
+      "watchList": []
+    },
+    {
+      "name": "Local Government",
+      "searchTerms": [
+        "local government",
+        "city council",
+        "municipality",
+        "counties"
+      ],
+      "ignoreList": [],
+      "watchList": []
+    },
+    {
+      "name": "Parental Rights",
+      "searchTerms": [
+        "parental rights",
+        "parental consent",
+        "parental notification"
+      ],
+      "ignoreList": [],
+      "watchList": []
+    },
+    {
+      "name": "Taxes",
+      "searchTerms": [
+        "tax",
+        "taxes",
+        "taxation",
+        "levy"
+      ],
+      "ignoreList": [],
+      "watchList": []
+    }
+  ],
   "prompt": "Rate how much attention this bill warrants for a Washington city councilmember. Consider local costs, unfunded mandates, taxes, fees, permitting delays and effects on municipal authority. Explain who is affected, distinguish added or removed language, and identify uncertainty. Use 0 for minimal concern and 100 for highest concern.",
   "model": "gpt-4.1-mini"
 }

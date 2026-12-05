@@ -20,7 +20,9 @@ internal static class Program
         WALeg score --bill 1386 --version 1386 [--biennium 2025-26] [--prompt TEXT] [--settings FILE]
         Add --revision ID to score an exact archived copy offline before sending it to OpenAI.
         --version is the document name printed for each match. score sends that version to OpenAI.
-        --browse includes all eligible documents regardless of terms. Blacklisted numbers are always excluded.
+        --html DIRECTORY exports matching bills to a linked HTML index and individual bill pages.
+        --set NAME selects a named list set. --watch-only limits a search to watched bill numbers.
+        --browse includes all eligible documents regardless of terms. Ignored numbers are always excluded.
         --json writes one JSON event per line. Exit 2 means incomplete retrieval or failure.
         """;
 
@@ -36,13 +38,15 @@ internal static class Program
                 "sync-all" => "biennium json", "sync-prefiled" => "json", "ui" => "settings", "archive" or "prefiled" => "settings biennium bill browse json", "hearings" => "settings biennium bill from days browse json",
                 "all" => "settings biennium bill browse json", "score" => "settings biennium bill version prompt revision",
                 _ => throw new ArgumentException(Help) };
+            if(cmd is "all" or "archive" or "prefiled" or "hearings") options+=" set watch-only html";
+            if(cmd=="score") options+=" set";
             var opt = new Dictionary<string,string>();
             for (int i=1; i<args.Length; i++)
             {
                 string key = args[i].StartsWith("--") ? args[i][2..] : "";
                 if (!options.Split(' ').Contains(key)) throw new ArgumentException($"Unknown option {args[i]} for {cmd}.");
                 string val = "true";
-                if (key is not ("browse" or "json"))
+                if (key is not ("browse" or "json" or "watch-only"))
                 {
                     if (++i >= args.Length || args[i].StartsWith("--")) throw new ArgumentException($"Missing --{key} value.");
                     val = args[i];
@@ -67,14 +71,16 @@ internal static class Program
                 }
                 return partial ? 2 : 0;
             }
-            var settings=Settings.Parse(await File.ReadAllTextAsync(settingsPath));
+            var book=ListSettings.Parse(await File.ReadAllTextAsync(settingsPath));
+            var settings=book.For(opt.GetValueOrDefault("set"));
             var scoring = new Scoring(http,texts);
-            if (cmd == "ui") { await BrowserUi.Run(settings,reviewer,scoring,stop.Token); return 0; }
+            if (cmd == "ui") { await BrowserUi.Run(book,reviewer,scoring,stop.Token); return 0; }
             DateOnly today = DateOnly.FromDateTime(Settings.PacificNow);
             var query = new Search(cmd == "score" ? (opt.ContainsKey("revision") ? "archive" : "all") : cmd,opt.GetValueOrDefault("biennium",Settings.Biennia(today)[0]),
                 opt.TryGetValue("from",out var date) ? DateOnly.ParseExact(date,"yyyy-MM-dd") : today,
-                opt.TryGetValue("days",out var days) ? int.Parse(days) : 14,opt.GetValueOrDefault("bill"),cmd=="score" || opt.ContainsKey("browse"));
+                opt.TryGetValue("days",out var days) ? int.Parse(days) : 14,opt.GetValueOrDefault("bill"),cmd=="score" || opt.ContainsKey("browse"),opt.ContainsKey("watch-only"));
             if (cmd=="score" && (query.Bill == null || !opt.ContainsKey("version"))) throw new ArgumentException("score requires --bill and --version.");
+            List<Result>? export=opt.ContainsKey("html") ? [] : null;
             bool incomplete = false;
             await foreach (var u in reviewer.RunAsync(query,settings,stop.Token))
             {
@@ -89,6 +95,7 @@ internal static class Program
                     Console.WriteLine(JsonSerializer.Serialize(report,Settings.Json));
                     return 0;
                 }
+                if(u.Result!=null)export?.Add(u.Result);
                 if (opt.ContainsKey("json")) Console.WriteLine(JsonSerializer.Serialize(u,Wire));
                 else if (u.Result is {} r)
                 {
@@ -101,6 +108,7 @@ internal static class Program
                 else Console.Error.WriteLine(u.Message);
             }
             if (cmd=="score") throw new ArgumentException("No eligible bill document matched that version.");
+            if(export is {Count:>0})Console.Error.WriteLine(BillHtmlExport.Write(opt["html"],export,opt.GetValueOrDefault("set",book.ActiveSet)));
             return incomplete ? 2 : 0;
         }
         catch (OperationCanceledException) when (stop.IsCancellationRequested) { return 130; }

@@ -16,7 +16,7 @@ Each revision lives under **Bills / biennium / bill number / UTC capture timesta
 
 **Sync all bills** loads the selected biennium’s official Bills catalog and archives every numbered bill document, including substitutes and final versions. Sync ignores the search profile. A first full download can take time. Progress and individual retrieval failures appear in Activity. Repeat the command to check for revisions.
 
-**Sync prefiled bills** fetches the current prefiled feed and revisits previously tracked families for new published versions, including after introduction. It ignores whitelist and blacklist settings. A named substitute or a change to an existing document is captured separately. HTTP validators and content hashes avoid duplicate copies on repeated runs. Only revisions available when a sync runs can be captured. The biennium selector applies to all four search scopes. It opens on the newest period and lists earlier periods back to 1991–92. On December 1 of each even-numbered year (Pacific time), the upcoming biennium becomes the default for prefiling. Sync still checks all tracked families. Both local scopes search every captured revision of eligible bills in the selected biennium. A profile change takes effect on your next search, without a download.
+**Sync prefiled bills** fetches the current prefiled feed and revisits previously tracked families for new published versions, including after introduction. It ignores search terms, watch lists and ignore lists. A named substitute or a change to an existing document is captured separately. HTTP validators and content hashes avoid duplicate copies on repeated runs. Only revisions available when a sync runs can be captured. The biennium selector applies to all four search scopes. It opens on the newest period and lists earlier periods back to 1991–92. On December 1 of each even-numbered year (Pacific time), the upcoming biennium becomes the default for prefiling. Sync still checks all tracked families. Both local scopes search every captured revision of eligible bills in the selected biennium. A profile change takes effect on your next search, without a download.
 
 Only one sync can write an archive at a time. Local searches read the last published index while sync is running. Partial retrievals are reported in Activity and at the CLI. Previously saved versions survive an empty feed or a retrieval failure. If a run is interrupted, the next sync recovers completed copies before publishing the index.
 
@@ -44,9 +44,21 @@ On macOS or Linux substitute `dotnet run/WALeg.dll` for the Windows launcher. `h
 - **Prefiled** searches locally using membership at the most recent sync. **Archive** searches all tracked families in the selected biennium.
 - **Public hearings** defaults to the next 14 calendar days in Washington, including the rest of today. It skips cancelled meetings and executive sessions. Historical date ranges are available for replay. Each result shows the committee, Pacific time, room, agenda note, and published version. A proposed substitute mentioned only in an agenda note can differ from the published bill linked in the results. Check the agenda note when reviewing hearing text.
 - **All bills** queries the official Bills document class for one biennium, including original, substitute, engrossed and final versions. Results are per published version so earlier wording remains searchable. Supply a bill number to narrow the query. The first biennium-wide search may download thousands of documents. Results arrive while it runs. Stop it in the UI or press Ctrl+C. Subsequent searches reuse texts cached by official URL and modification timestamp in your local application data folder under WALeg/text.
-- **Whitelist** uses case-insensitive, literal whole words and phrases. Any one match qualifies. Whitespace can span lines. Add both singular and plural terms if needed. Each hit includes an excerpt from the document body. A blank whitelist or **--browse** includes every eligible version.
-- **Blacklist** operates on the four-digit bill number during search and scoring. Archive sync downloads every tracked family. For example, **1386**, **HB 1386** and **SHB 1386** exclude the same bill family. The blacklist applies to every biennium searched with that profile, including browsing and scoring.
+- **Search terms list** uses case-insensitive, literal whole words and phrases. Any one match qualifies. Whitespace can span lines. Add both singular and plural terms if needed. Each hit includes an excerpt from the document body. A blank search terms list or **--browse** includes every eligible version.
+- **Ignore list** operates on the four-digit bill number during search and scoring. Archive sync downloads every tracked family. For example, **1386**, **HB 1386** and **SHB 1386** exclude the same bill family. The ignore list applies to every biennium searched with that profile, including browsing and scoring.
 - Retrieval failures are reported separately. The CLI returns 0 for a completed search, 2 for a failure or partial search, and 130 for keyboard cancellation. **--json** emits match, progress, warning and done records, one per line. Look at the final counts to distinguish a complete zero-match search from partial coverage.
+
+## Named lists and HTML export
+
+Choose **Local Government**, **Parental Rights**, **Taxes**, or **Default** in the list set dropdown. The first three include editable example search terms. Use **New set** to create another topic. **Edit lists** lets you rename the set and edit search terms, ignored bill numbers and watched bill numbers. The desktop saves changes into the currently selected settings file. Older single-list settings open as a Default set.
+
+Right-click a result to **Add to Ignore list** or **Add to Watch list** for the active set. Classification applies to the bill number across revisions and selected biennia. Moving a bill to one list removes it from the opposite list in that set. Other sets are independent. Watched bills qualify even without a search term match. **Watched bills only** narrows results to just those numbers in the selected search scope. Sync still archives all eligible bills.
+
+After a search, click **Export HTML…** and choose a destination. A new folder contains **index.html** and a local detail page for each bill in each biennium. The index and detail pages link to the official Legislature bill summary. Each exported version links to its official text. The export includes the displayed results, matching excerpts and hearing notes. To share it, send the whole folder. The browser interface downloads the same report as a ZIP. Example CLI command:
+
+```powershell
+.\WALeg.cmd archive --biennium 2025-26 --set "Local Government" --watch-only --html ".\Reports"
+```
 
 ## WPF bill details and saved prompts
 
@@ -91,4 +103,4 @@ dotnet run --project Checks -c Release
 dotnet run --project App -- ui
 ```
 
-Checks use a deterministic HTTP fixture for full-text matches, blacklist enforcement, caching, hearing selection, a status-history overload, and the OpenAI request and response path. No API key is required for these checks.
+Checks use a deterministic HTTP fixture for full-text matches, ignore-list enforcement, caching, hearing selection, a status-history overload, and the OpenAI request and response path. No API key is required for these checks.

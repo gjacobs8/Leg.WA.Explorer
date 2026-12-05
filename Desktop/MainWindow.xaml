@@ -8,6 +8,10 @@
 <Button Name="SyncButton" Click="Sync">Sync prefiled bills</Button><Button Click="OpenArchive">Open Bills folder</Button>
 <Button Name="ProfileButton" Click="LoadProfile">Select settings…</Button><TextBlock Name="ProfileName" VerticalAlignment="Center"/>
 </WrapPanel>
+<WrapPanel Name="SetActions" Margin="0,5,0,3">
+<TextBlock Text="List set" VerticalAlignment="Center" Margin="0,0,6,0"/><ComboBox Name="Sets" Width="190" SelectionChanged="SetChanged" Margin="0,0,8,0" AutomationProperties.Name="List set"/>
+<Button Click="EditSet">Edit lists…</Button><Button Click="NewSet">New set…</Button><Button Click="DeleteSet">Delete set</Button>
+</WrapPanel>
 <WrapPanel Margin="0,6">
 <StackPanel Margin="0,0,12,0"><TextBlock Text="Search scope"/><ComboBox Name="Scope" Width="165" SelectedIndex="0" SelectionChanged="ScopeChanged"><ComboBoxItem Content="Prefiled (local)"/><ComboBoxItem Content="Full archive (local)"/><ComboBoxItem Content="Public hearings"/><ComboBoxItem Content="All bills (online)"/></ComboBox></StackPanel>
 <StackPanel Margin="0,0,12,0"><TextBlock Text="Bill number (optional)"/><TextBox Name="Bill" Width="135"/></StackPanel>
@@ -15,9 +19,9 @@
 <StackPanel Name="DatePanel" Visibility="Collapsed" Margin="0,0,12,0"><TextBlock Text="Hearings from (Pacific)"/><DatePicker Name="FromDate"/></StackPanel>
 <StackPanel Name="DaysPanel" Visibility="Collapsed"><TextBlock Text="Days"/><TextBox Name="Days" Width="45" Text="14"/></StackPanel>
 </WrapPanel>
-<WrapPanel><Button Name="SearchButton" Click="SearchClick">Search bills</Button><Button Name="StopButton" IsEnabled="False" Click="Stop">Stop</Button><CheckBox Name="Browse" VerticalAlignment="Center" Content="Include bills without a whitelist match"/></WrapPanel>
+<WrapPanel><Button Name="SearchButton" Click="SearchClick">Search bills</Button><Button Name="StopButton" IsEnabled="False" Click="Stop">Stop</Button><CheckBox Name="Browse" VerticalAlignment="Center" Content="Include bills without a search term match"/><CheckBox Name="WatchOnly" VerticalAlignment="Center" Margin="10,0" Content="Watched bills only"/><Button Click="ExportHtml">Export HTML…</Button></WrapPanel>
 </StackPanel>
-<DataGrid Grid.Row="1" Name="Results" AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Single" SelectionChanged="Selection" HeadersVisibility="Column">
+<DataGrid Grid.Row="1" Name="Results" LoadingRow="ResultRowLoaded" AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Single" SelectionChanged="Selection" HeadersVisibility="Column">
 <DataGrid.Columns><DataGridTextColumn Header="Bill" Binding="{Binding Document.BillId}" Width="85"/><DataGridTextColumn Header="Biennium" Binding="{Binding Document.Biennium}" Width="85"/><DataGridTextColumn Header="Title" Binding="{Binding Title}" Width="*"/><DataGridTextColumn Header="Version" Binding="{Binding Document.Version}" Width="140"/><DataGridTextColumn Header="Archived revision (UTC)" Binding="{Binding Document.Revision}" Width="210"/></DataGrid.Columns></DataGrid>
 <GridSplitter Grid.Row="2" HorizontalAlignment="Stretch" Height="5"/>
 <TabControl Grid.Row="3"><TabItem Header="Bill details"><DockPanel Margin="8"><WrapPanel DockPanel.Dock="Top"><CheckBox Name="FullText" IsEnabled="False" Click="ToggleText" VerticalAlignment="Center" Margin="0,0,14,0" Content="Read full text"/><Button Name="CopyButton" IsEnabled="False" Click="CopyBill">Copy bill to clipboard</Button><Button Click="Official">Official bill HTML</Button></WrapPanel><TextBox Name="Details" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"/></DockPanel></TabItem>

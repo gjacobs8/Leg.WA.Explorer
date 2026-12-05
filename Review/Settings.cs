@@ -11,19 +11,8 @@ public sealed record Settings(string[] Whitelist, string[] Blacklist, string Pro
         WriteIndented = true, UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow
     };
 
-    public static Settings Parse(string input)
-    {
-        var s = JsonSerializer.Deserialize<Settings>(input, Json)
-                ?? throw new ArgumentException("Settings must be a JSON object.");
-        if (s.Whitelist is null || s.Blacklist is null || string.IsNullOrWhiteSpace(s.Prompt) ||
-            string.IsNullOrWhiteSpace(s.Model))
-            throw new ArgumentException("Settings require whitelist, blacklist, prompt and model.");
-        if (s.Whitelist.Any(string.IsNullOrWhiteSpace))
-            throw new ArgumentException("Remove blank whitelist entries.");
-        foreach (var id in s.Blacklist) BillNumber(id);
-        return s with { Whitelist = s.Whitelist.Select(t => Regex.Replace(t.Trim(), @"\s+", " "))
-                .Distinct(StringComparer.OrdinalIgnoreCase).ToArray() };
-    }
+    public string[] WatchList {get;init;}=[];
+    public static Settings Parse(string input)=>ListSettings.Parse(input).For();
 
     public static string BillNumber(string? value)
     {
