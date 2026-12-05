@@ -1,19 +1,31 @@
 # WALeg bill review
 
-WALeg searches Washington Legislature bill text from the command line or a local browser UI. Both use the same .NET review engine and JSON settings.
+WALeg searches Washington Legislature bill text in a native Windows WPF desktop app, from the command line or in a local browser. All three use the same .NET review engine and JSON settings.
 
 ## Run on Windows
 
-1. Install the Microsoft .NET 10 SDK, or the ASP.NET Core Runtime 10 for running the compiled app. The SDK includes the runtime. Download from https://dotnet.microsoft.com/download/dotnet/10.0.
-2. Extract the entire ZIP. Double-click **WALeg-UI.cmd** to open the UI. Keep its console open while using the app. The server listens on a random loopback port and prints the address.
-3. For a first search choose **All bills**, biennium **2025-26**, enter **1386**, and select **Search bills**. Expand **Search settings & scoring prompt** to change terms or load another JSON profile. Download the settings to retain edits. To make them the startup default, replace **run/settings.json**.
+1. Install the **.NET 10 SDK** on Windows, or install the **.NET 10 Desktop Runtime** for WPF and the **ASP.NET Core Runtime 10** for the CLI/browser. Download from https://dotnet.microsoft.com/download/dotnet/10.0.
+2. Extract the ZIP and open **run/WALeg.Desktop.exe** on 64-bit Windows. **WALeg-Desktop.cmd** launches the same app. In Visual Studio open **WALeg.sln** and choose **Desktop** as the startup project. **WALeg-UI.cmd** still opens the browser interface.
+3. Click **Sync prefiled bills**. Then choose **Prefiled (local)** and **Search bills**. Use **Select settings…** for an alternate JSON profile. Select a row and click **Read full text** to read that archived copy. **Full archive (local)** also includes bills that have left prefiling.
+
+## Local bill versions
+
+The default folder on Windows is **%LOCALAPPDATA%/WALeg/Bills**. **Open Bills folder** opens it in Explorer. Set **WALEG_BILLS_DIR** to an absolute directory before launching to choose a different location for all three interfaces.
+
+Each revision lives under **Bills / bill number / biennium / UTC capture timestamp and identifier** with **bill.html**, **bill.txt**, and **metadata.json**. Metadata records the official bill ID, document name, version label, source URL, official modification time, capture time and SHA-256 of the decoded HTML. Different biennia can reuse a number. The local index records current prefiled membership at the last sync.
+
+Sync fetches the current prefiled feed and revisits previously tracked families for new published versions, including after introduction. It ignores whitelist and blacklist settings. A named substitute or a change to an existing document is captured separately. HTTP validators and content hashes avoid duplicate copies on repeated runs. Only revisions available when a sync runs can be captured. Both local scopes search every captured revision of eligible bills. A profile change takes effect on your next search, without a download.
+
+Only one sync can write an archive at a time. Local searches read the last published index while sync is running. Partial retrievals are reported in Activity and at the CLI. Previously saved versions survive an empty feed or a retrieval failure. If a run is interrupted, the next sync recovers completed copies before publishing the index.
 
 ## Command line
 
 Run these from the extracted folder. In PowerShell prefix the launcher with .\ as shown.
 
 ```powershell
+.\WALeg.cmd sync-prefiled
 .\WALeg.cmd prefiled
+.\WALeg.cmd archive --bill 1386 --browse
 .\WALeg.cmd hearings --days 14 --settings ".\my-settings.json"
 .\WALeg.cmd all --biennium 2025-26
 .\WALeg.cmd all --biennium 2025-26 --bill 1386
@@ -26,11 +38,11 @@ On macOS or Linux substitute `dotnet run/WALeg.dll` for the Windows launcher. `h
 
 ## Search behavior
 
-- **Prefiled** reads the state's current prefiled list across biennia. Once a bill is introduced, locate it through All bills.
+- **Prefiled** searches locally using membership at the most recent sync. **Archive** searches all tracked families across biennia.
 - **Public hearings** defaults to the next 14 calendar days in Washington, including the rest of today. It skips cancelled meetings and executive sessions. Historical date ranges are available for replay. Each result shows the committee, Pacific time, room, agenda note, and published version. A proposed substitute mentioned only in an agenda note can differ from the published bill linked in the results. Check the agenda note when reviewing hearing text.
 - **All bills** queries the official Bills document class for one biennium, including original, substitute, engrossed and final versions. Results are per published version so earlier wording remains searchable. Supply a bill number to narrow the query. The first biennium-wide search may download thousands of documents. Results arrive while it runs. Stop it in the UI or press Ctrl+C. Subsequent searches reuse texts cached by official URL and modification timestamp in your local application data folder under WALeg/text.
 - **Whitelist** uses case-insensitive, literal whole words and phrases. Any one match qualifies. Whitespace can span lines. Add both singular and plural terms if needed. Each hit includes an excerpt from the document body. A blank whitelist or **--browse** includes every eligible version.
-- **Blacklist** operates on the four-digit bill number before any bill text is fetched. For example, **1386**, **HB 1386** and **SHB 1386** exclude the same bill family. The blacklist applies to every biennium searched with that profile, including browsing and scoring.
+- **Blacklist** operates on the four-digit bill number during search and scoring. Archive sync downloads every tracked family. For example, **1386**, **HB 1386** and **SHB 1386** exclude the same bill family. The blacklist applies to every biennium searched with that profile, including browsing and scoring.
 - Retrieval failures are reported separately. The CLI returns 0 for a completed search, 2 for a failure or partial search, and 130 for keyboard cancellation. **--json** emits match, progress, warning and done records, one per line. Look at the final counts to distinguish a complete zero-match search from partial coverage.
 
 ## Optional concern scoring
@@ -43,7 +55,7 @@ Click **Send to OpenAI for score** on a specific result, or run the score comman
 .\WALeg.cmd score --biennium 2025-26 --bill 1386 --version 1386 --prompt "Assess fiscal exposure for a small Washington city." > HB1386-review.json
 ```
 
-Copy the version name from search output, such as **1386** or **5062-S**. The JSON report identifies the document, URL, prompt, model and review time. Use **Download assessment** in the UI or redirect CLI output to keep a copy. The API key belongs in the environment and is never written into the profile or report.
+To score a saved copy, add **--revision** followed by the exact revision ID printed in local search output. The assessment uses that archived text. Copy the version name from search output, such as **1386** or **5062-S**. The JSON report identifies the document, URL, prompt, model and review time. Use **Download assessment** in the UI or redirect CLI output to keep a copy. The API key belongs in the environment and is never written into the profile or report.
 
 ## Reuse the DLL
 

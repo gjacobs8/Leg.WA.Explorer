@@ -5,8 +5,19 @@ using System.Text.RegularExpressions;
 
 namespace WALeg.Review;
 
-public sealed class BillText(HttpClient http, string cache)
+public sealed class BillText(HttpClient http, string cache, string? archiveRoot = null)
 {
+    internal HttpClient Http => http;
+    public string ArchiveRoot { get; } = (archiveRoot ?? Environment.GetEnvironmentVariable("WALEG_BILLS_DIR")) is { Length: >0 } dir
+        ? Path.GetFullPath(dir) : Path.Combine(Path.GetDirectoryName(Path.GetFullPath(cache))!,"Bills");
+
+    public string SnapshotFile(Document doc,string file)
+    {
+        if (!Regex.IsMatch(doc.Biennium,@"^\d{4}-\d{2}$") || !Regex.IsMatch(doc.Revision ?? "",@"^[0-9TZ]+-[a-f0-9]{8}$")
+            || file is not ("bill.txt" or "bill.html" or "metadata.json")) throw new InvalidDataException("Invalid archived revision.");
+        return Path.Combine(ArchiveRoot,Settings.BillNumber(doc.BillId),doc.Biennium,doc.Revision!,file);
+    }
+
     public static Uri OfficialUri(string raw)
     {
         if (!Uri.TryCreate(raw, UriKind.Absolute, out var u) || u.Host != "lawfilesext.leg.wa.gov" ||
@@ -17,6 +28,7 @@ public sealed class BillText(HttpClient http, string cache)
 
     public async Task<string> ReadAsync(Document doc, CancellationToken ct)
     {
+        if(doc.Revision!=null) return await File.ReadAllTextAsync(SnapshotFile(doc,"bill.txt"),ct);
         var uri = OfficialUri(doc.Url);
         Directory.CreateDirectory(cache);
         string key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes("v1|" + uri + "|" + doc.Modified)));

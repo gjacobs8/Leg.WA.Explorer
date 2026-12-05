@@ -40,14 +40,15 @@ internal static class BrowserUi
             }
             try
             {
-                var profile = Settings.Parse(req.Profile.GetRawText());
+                var updates = req.Query.Mode=="sync-prefiled" ? reviewer.Archive.SyncAsync(token)
+                    : reviewer.RunAsync(req.Query,Settings.Parse(req.Profile.GetRawText()),token);
                 await Emit(new { kind = "progress", message = "Reading Washington Legislature records…" });
-                await foreach (var u in reviewer.RunAsync(req.Query,profile,token))
+                await foreach (var u in updates)
                 {
                     string? key = null;
                     if (u.Result is {} row)
                     {
-                        key = row.Document.Biennium+"|"+row.Document.Url+"|"+row.Document.Modified;
+                        key = row.Document.Biennium+"|"+row.Document.Url+"|"+row.Document.Modified+"|"+row.Document.Revision;
                         docs[key]=row.Document;
                     }
                     await Emit(new {u.Kind,u.Message,u.Result,key});

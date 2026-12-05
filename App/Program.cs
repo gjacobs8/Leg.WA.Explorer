@@ -12,9 +12,12 @@ internal static class Program
         WALeg — Washington bill review
         WALeg ui [--settings FILE]
         WALeg all [--biennium 2025-26] [--bill 1386] [--settings FILE] [--browse] [--json]
+        WALeg sync-prefiled [--json]
+        WALeg archive [--bill 1386] [--browse] [--settings FILE] [--json]
         WALeg prefiled [--bill 1386] [--settings FILE] [--browse] [--json]
         WALeg hearings [--from YYYY-MM-DD] [--days 14] [--bill 1386] [--settings FILE] [--browse] [--json]
         WALeg score --bill 1386 --version 1386 [--biennium 2025-26] [--prompt TEXT] [--settings FILE]
+        Add --revision ID to score an exact archived copy offline before sending it to OpenAI.
         --version is the document name printed for each match. score sends that version to OpenAI.
         --browse includes all eligible documents regardless of terms. Blacklisted numbers are always excluded.
         --json writes one JSON event per line. Exit 2 means incomplete retrieval or failure.
@@ -29,8 +32,8 @@ internal static class Program
             string cmd = args.FirstOrDefault() ?? "ui";
             if (cmd is "help" or "--help" or "-h") { Console.WriteLine(Help); return 0; }
             string options = cmd switch {
-                "ui" => "settings", "prefiled" => "settings bill browse json", "hearings" => "settings bill from days browse json",
-                "all" => "settings biennium bill browse json", "score" => "settings biennium bill version prompt",
+                "sync-prefiled" => "json", "ui" => "settings", "archive" or "prefiled" => "settings bill browse json", "hearings" => "settings bill from days browse json",
+                "all" => "settings biennium bill browse json", "score" => "settings biennium bill version prompt revision",
                 _ => throw new ArgumentException(Help) };
             var opt = new Dictionary<string,string>();
             for (int i=1; i<args.Length; i++)
@@ -46,14 +49,26 @@ internal static class Program
                 opt.Add(key,val);
             }
             string settingsPath = opt.GetValueOrDefault("settings") ?? Path.Combine(AppContext.BaseDirectory,"settings.json");
-            var settings = Settings.Parse(await File.ReadAllTextAsync(settingsPath));
+
             using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(3) };
             var texts = new BillText(http,Path.Combine(DataDir,"text"));
             var reviewer = new Reviewer(new LegislatureClient(http),texts);
+            if(cmd=="sync-prefiled")
+            {
+                bool partial=false;
+                await foreach(var update in reviewer.Archive.SyncAsync(stop.Token))
+                {
+                    partial |= update.Kind=="warning";
+                    if(opt.ContainsKey("json")) Console.WriteLine(JsonSerializer.Serialize(update,Wire));
+                    else Console.WriteLine(update.Message);
+                }
+                return partial ? 2 : 0;
+            }
+            var settings=Settings.Parse(await File.ReadAllTextAsync(settingsPath));
             var scoring = new Scoring(http,texts);
             if (cmd == "ui") { await BrowserUi.Run(settings,reviewer,scoring,stop.Token); return 0; }
             DateOnly today = DateOnly.FromDateTime(Settings.PacificNow);
-            var query = new Search(cmd == "score" ? "all" : cmd,opt.GetValueOrDefault("biennium",Settings.Biennium(today.Year)),
+            var query = new Search(cmd == "score" ? (opt.ContainsKey("revision") ? "archive" : "all") : cmd,opt.GetValueOrDefault("biennium",Settings.Biennium(today.Year)),
                 opt.TryGetValue("from",out var date) ? DateOnly.ParseExact(date,"yyyy-MM-dd") : today,
                 opt.TryGetValue("days",out var days) ? int.Parse(days) : 14,opt.GetValueOrDefault("bill"),cmd=="score" || opt.ContainsKey("browse"));
             if (cmd=="score" && (query.Bill == null || !opt.ContainsKey("version"))) throw new ArgumentException("score requires --bill and --version.");
@@ -65,6 +80,7 @@ internal static class Program
                 {
                     if (u.Kind=="warning") Console.Error.WriteLine(u.Message);
                     if (u.Result?.Document.Name != opt["version"]) continue;
+                    if(opt.TryGetValue("revision",out var revision) && (u.Result.Document.Revision!=revision || u.Result.Document.Biennium!=query.Biennium)) continue;
                     var report = await scoring.ScoreAsync(u.Result.Document, settings with { Prompt = opt.GetValueOrDefault("prompt",settings.Prompt) },
                         Environment.GetEnvironmentVariable("OPENAI_API_KEY"),stop.Token);
                     Console.WriteLine(JsonSerializer.Serialize(report,Settings.Json));
@@ -74,6 +90,7 @@ internal static class Program
                 else if (u.Result is {} r)
                 {
                     Console.WriteLine($"{r.Document.BillId} | {r.Document.Biennium} | {r.Document.Version} | version {r.Document.Name}\n{r.Document.Url}");
+                    if (r.Document.Revision!=null) Console.WriteLine($"  Revision: {r.Document.Revision}");
                     if (r.Title.Length > 0) Console.WriteLine(r.Title);
                     foreach (var hit in r.Hits) Console.WriteLine($"  {hit.Term}: {hit.Excerpt}");
                     foreach (var h in r.Hearings) Console.WriteLine($"  {h.TimePacific} PT | {h.Committee} | {h.Room} | {h.AgendaNote}");

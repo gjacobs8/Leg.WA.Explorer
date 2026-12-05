@@ -8,7 +8,7 @@ var now = new DateOnly(2025,1,20);
 var s = new Settings(["Tax fee"],["HB 1234"],"Focus on municipal costs.","test-model");
 using var fake = new Fixture();
 using var http = new HttpClient(fake);
-var text = new BillText(http,tmp);
+var text = new BillText(http,Path.Combine(tmp,"text"),Path.Combine(tmp,"Bills"));
 var api = new LegislatureClient(http);
 var review = new Reviewer(api,text);
 async Task<List<Update>> Run(string mode, Settings profile)
@@ -19,7 +19,7 @@ async Task<List<Update>> Run(string mode, Settings profile)
 }
 try
 {
-    foreach (var mode in new[]{"all","prefiled","hearings"})
+    foreach (var mode in new[]{"all","hearings"})
     {
         var r = await Run(mode,s);
         var match = r.Single(u=>u.Kind=="match").Result!;
@@ -35,6 +35,24 @@ try
     var score=await scoring.ScoreAsync(doc,s,"fixture-key",default);
     Check(score.Assessment.Score==26 && fake.ScoreCalls==1,"structured score");
     await api.GetLegislativeStatusChangesByBillIdAsync("2025-26","SHB 1386","2025-01-01","2025-02-01");
+    fake.ArchiveMode=true;
+    var first=await Run("sync-prefiled",s);
+    Check(first.Last().Message.Contains("2 new revisions, 0 retrieval issues"),"sync includes a blocked bill");
+    var next=await Run("sync-prefiled",s);
+    Check(next.Last().Message.Contains("0 new revisions"),"repeat sync deduplicates");
+    fake.NewText=true;
+    await Run("sync-prefiled",s);
+    fake.Offline=true;
+    var both=await Run("prefiled",s with{Whitelist=[]});
+    var versions=both.Where(u=>u.Result!=null).Select(u=>u.Result!.Document).ToArray();
+    Check(versions.Length==2 && versions.All(d=>d.BillId=="HB 1386"),"two offline revisions with blacklist applied");
+    Check(await text.ReadAsync(versions[0],default)!=await text.ReadAsync(versions[1],default),"old and new texts retained");
+    Check((await Run("archive",s with{Blacklist=[],Whitelist=[]})).Count(u=>u.Result!=null)==3,"remove exclusion offline");
+    fake.Offline=false;fake.PrefilingEnded=true;
+    await Run("sync-prefiled",s);
+    fake.Offline=true;
+    Check((await Run("prefiled",s)).All(u=>u.Result==null),"current prefiled membership");
+    Check((await Run("archive",s with{Whitelist=[]})).Count(u=>u.Result!=null)==2,"history after introduction");
     Console.WriteLine("Passed all workflow checks.");
 }
 finally{if(Directory.Exists(tmp)) Directory.Delete(tmp,true);}
@@ -44,11 +62,15 @@ sealed class Fixture : HttpMessageHandler
 {
     public const string Url="https://lawfilesext.leg.wa.gov/1386.htm";
     public int TextCalls,ScoreCalls;
+    public bool ArchiveMode,NewText,Offline,PrefilingEnded;
     private bool hearingQuery;
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage req,CancellationToken ct)
     {
+        if(Offline) throw new Exception("Offline search attempted network access.");
         var url=req.RequestUri!;
         if(url.Host=="lawfilesext.leg.wa.gov"){
+            if(ArchiveMode && url.AbsolutePath=="/1234.htm")return Ok("<div>Tax fee for archived bill.</div>");
+            if(ArchiveMode && NewText)return Ok("<div>Revised tax fee.</div>");
             if(url.ToString()!=Url)throw new Exception("Blacklisted bill was fetched.");
             TextCalls++;return Ok("<div>A TAX <em>fee</em> applies.</div>");
         }
@@ -64,11 +86,12 @@ sealed class Fixture : HttpMessageHandler
         if (url.Segments.Last()=="GetCommitteeMeetings") hearingQuery=true;
         string laterDocument=doc.Replace("<Name>1386</Name>","<Name>1386.PL</Name><HtmCreateDate>2025-02-01T09:00:00</HtmCreateDate>");
         string rows=url.Segments.Last() switch{
+            "GetPrefiledLegislation" when PrefilingEnded=>"",
             "GetPrefiledLegislation"=>bill+bill.Replace("1386","1234"),
             "GetCommitteeMeetings"=>meeting+meeting.Replace("<AgendaId>1","<Cancelled>true</Cancelled><AgendaId>2"),
             "GetCommitteeMeetingItems" when url.Query=="?agendaId=1"=>item+item.Replace("Public","Executive"),
             "GetAllDocumentsByClass"=>doc+doc.Replace("1386","1234"),
-            "GetDocumentsByClass"=>doc+doc.Replace("1386","1234")+(hearingQuery ? laterDocument : ""),
+            "GetDocumentsByClass"=>doc+doc.Replace("1386","1234")+(hearingQuery && !ArchiveMode ? laterDocument : ""),
             "GetLegislativeStatusChangesByBillId" when url.Query.Contains("SHB%201386")=>"",
             _=>throw new Exception("Unexpected "+url)
         };

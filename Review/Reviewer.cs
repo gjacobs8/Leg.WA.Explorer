@@ -7,12 +7,13 @@ namespace WALeg.Review;
 
 public sealed record Search(string Mode, string Biennium, DateOnly From, int Days = 14, string? Bill = null, bool Browse = false);
 public sealed record Hearing(string TimePacific, string Committee, string Room, string AgendaNote, string AgendaBillId);
-public sealed record Document(string Biennium, string BillId, string Name, string Version, string Url, string Modified);
+public sealed record Document(string Biennium, string BillId, string Name, string Version, string Url, string Modified, string? Revision = null);
 public sealed record Result(Document Document, string Title, List<Hit> Hits, IReadOnlyList<Hearing> Hearings);
 public sealed record Update(string Kind, string Message, Result? Result = null);
 
 public sealed class Reviewer(LegislatureClient api, BillText texts)
 {
+    public BillArchive Archive { get; } = new(api,texts);
     private static readonly XNamespace N = LegislatureClient.Namespace;
     private static string Field(XElement e, string name) => ((string?)e.Element(N + name) ?? "").Trim();
     private static IEnumerable<XElement> Rows(XDocument xml) => xml.Root!.Elements();
@@ -21,6 +22,12 @@ public sealed class Reviewer(LegislatureClient api, BillText texts)
     public async IAsyncEnumerable<Update> RunAsync(Search q, Settings settings,
         [EnumeratorCancellation] CancellationToken ct = default)
     {
+        if(q.Mode is "sync-prefiled" or "prefiled" or "archive")
+        {
+            var source=q.Mode=="sync-prefiled" ? Archive.SyncAsync(ct) : Archive.SearchAsync(q,settings,ct);
+            await foreach(var update in source) yield return update;
+            yield break;
+        }
         if (q.Mode is not ("all" or "prefiled" or "hearings")) throw new ArgumentException("Choose all, prefiled or hearings.");
         if (q.Days is < 1 or > 90) throw new ArgumentException("Hearing range must be 1 to 90 days.");
         if (q.Biennium.Length != 7 || !int.TryParse(q.Biennium[..4], out var year) || year < 1991 ||
@@ -32,14 +39,6 @@ public sealed class Reviewer(LegislatureClient api, BillText texts)
         var selected = new Dictionary<(string Biennium, string Number), List<Hearing>>();
         bool Wanted(string num) => !exclude.Contains(num) && (only == null || only == num);
         int errors = 0;
-        if (q.Mode == "prefiled")
-        {
-            foreach (var b in Rows(await api.GetPrefiledLegislationAsync(ct)))
-            {
-                string num = Field(b, "BillNumber");
-                if (Wanted(num)) selected.TryAdd((Field(b, "Biennium"), num), []);
-            }
-        }
         if (q.Mode == "hearings")
         {
             DateOnly end = q.From.AddDays(q.Days);
@@ -134,12 +133,13 @@ public sealed class Reviewer(LegislatureClient api, BillText texts)
         try
         {
             string body = await texts.ReadAsync(doc,ct);
-            var caption = System.Text.RegularExpressions.Regex.Match(body, @"\bAN ACT\s+Relating to\s+([^;\n]+)",
-                System.Text.RegularExpressions.RegexOptions.IgnoreCase);
-            return (doc, caption.Groups[1].Value.TrimEnd('.'), matcher.Find(body), null);
+            return (doc, Title(body), matcher.Find(body), null);
         }
         catch (Exception e) when (!ct.IsCancellationRequested) { return (doc,"",[],e.Message); }
     }
+
+    internal static string Title(string body) => System.Text.RegularExpressions.Regex.Match(body,
+        @"\bAN ACT\s+Relating to\s+([^;\n]+)",System.Text.RegularExpressions.RegexOptions.IgnoreCase).Groups[1].Value.TrimEnd('.');
 
     private static async Task<(XElement[] Rows, string? Error)> TryRows(Func<Task<XDocument>> fetch, CancellationToken ct)
     {
