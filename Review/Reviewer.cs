@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Xml.Linq;
+using System.Text.RegularExpressions;
 using Washington.Legislature;
 
 namespace WALeg.Review;
@@ -153,7 +154,7 @@ public sealed class Reviewer(LegislatureClient api, BillText texts)
                 if(cache!=null && (source.Revision!=null || source.Modified.Length!=0))
                     return await cache.Inspect(texts,source,ct).ConfigureAwait(false);
                 string body=await texts.ReadAsync(source,ct).ConfigureAwait(false);
-                return (Title(body),matcher.Find(body));
+                return (Title(body, source),matcher.Find(body));
             }
             (string Title,List<Hit> Hits) result;
             if(archived==null)result=await Inspect(doc);
@@ -168,8 +169,39 @@ public sealed class Reviewer(LegislatureClient api, BillText texts)
         catch (Exception e) when (!ct.IsCancellationRequested) { return (doc,"",[],e.Message); }
     }
 
-    internal static string Title(string body) => System.Text.RegularExpressions.Regex.Match(body,
-        @"\bAN ACT\s+Relating to\s+([^;\n]+)",System.Text.RegularExpressions.RegexOptions.IgnoreCase).Groups[1].Value.TrimEnd('.');
+    internal static string Title(string body, Document doc)
+    {
+        // Resolution filenames often carry the Legislature's concise subject line.
+        string header = body[..Math.Min(body.Length, 16000)];
+        if (Uri.TryCreate(doc.Url, UriKind.Absolute, out var uri))
+        {
+            string file = Uri.UnescapeDataString(uri.Segments[^1]);
+            var subject = Regex.Match(file, @"^\d{4}-([^/]+)\.html?$", RegexOptions.IgnoreCase);
+            if (subject.Success && subject.Groups[1].Value.Any(char.IsLower) &&
+                Regex.IsMatch(doc.BillId, @"(?:R|M)\s*\d{4}$", RegexOptions.IgnoreCase))
+                return subject.Groups[1].Value.Trim();
+        }
+
+        var act = Regex.Match(header, @"\bAN ACT\s+Relating to\s+(.+?)(?:;|\s+BE IT ENACTED|\z)",
+            RegexOptions.IgnoreCase | RegexOptions.Singleline);
+        if (act.Success)
+            return CompactTitle(act.Groups[1].Value);
+
+        var resolution = Regex.Match(header, @"\bBE IT RESOLVED,?\s+(?:That\s+)?([^;]+)",
+            RegexOptions.IgnoreCase);
+        if (resolution.Success)
+            return CompactTitle(Regex.Split(resolution.Groups[1].Value, @"\.\s+(?=[A-Z])")[0]);
+
+        return doc.BillId;
+    }
+
+    private static string CompactTitle(string value)
+    {
+        string title = Regex.Replace(value, @"\s+", " ").Trim().TrimEnd('.');
+        if (title.Length <= 240) return title;
+        int space = title.LastIndexOf(' ', 239);
+        return title[..(space > 0 ? space : 240)] + "…";
+    }
 
     private static async Task<(XElement[] Rows, string? Error)> TryRows(Func<Task<XDocument>> fetch, CancellationToken ct)
     {

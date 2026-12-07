@@ -57,7 +57,7 @@ internal sealed class ArchiveSearchCache
     private readonly (string Text,TermMatcher Matcher,Column Data)[] terms;
     private ArchiveSearchCache(string folder,string[] searchTerms)
     {
-        titles=new(Path.Combine(folder,"titles.gz"));
+        titles=new(Path.Combine(folder,"titles-v2.gz"));
         terms=searchTerms.Select(term=>{
             string name=Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(term)));
             return (term,new TermMatcher([term]),new Column(Path.Combine(folder,name+".gz")));
@@ -88,7 +88,7 @@ internal sealed class ArchiveSearchCache
         if(!titles.TryGet(key,out var title))
         {
             body??=await texts.ReadAsync(doc,ct).ConfigureAwait(false);
-            title=Reviewer.Title(body);
+            title=Reviewer.Title(body, doc);
             titles.Set(key,title);
         }
         var hits=new List<Hit>();

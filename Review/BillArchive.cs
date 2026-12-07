@@ -223,7 +223,7 @@ public sealed class BillArchive(LegislatureClient api, BillText texts)
                 if(narrow)
                 {
                     string body=await texts.ReadAsync(doc,ct);
-                    title=Reviewer.Title(body);
+                    title=Reviewer.Title(body, doc);
                     hits=matcher.Find(body);
                 }
                 else

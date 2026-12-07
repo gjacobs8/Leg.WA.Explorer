@@ -29,6 +29,7 @@ try
         var r = await Run(mode,s);
         var match = r.Single(u=>u.Kind=="match").Result!;
         Check(match.Document.BillId=="HB 1386" && match.Hits.Single().Term=="Tax fee","body match");
+        Check(match.Title=="municipal tax rates","wrapped act title");
         if(mode=="hearings") Check(match.Hearings.Single().Committee=="House Finance","public agenda");
         Check(r.Last().Message.Contains("0 retrieval issues"),"no retrieval errors");
     }
@@ -76,6 +77,7 @@ try
     Check(full.Last().Message.Contains("0 new revisions"),"repeat full sync");
     fake.Offline=true;
     var archive=await Run("archive",s with{Blacklist=[],Whitelist=[]},"2023-24");
+    Check(archive.Single(u=>u.Result?.Document.BillId=="SR 8600").Result!.Title=="Senate organized, ready","resolution subject from official filename");
     Check(archive.Count(u=>u.Result!=null)==3 && archive.Any(u=>u.Result?.Document.BillId=="HB 1999"),"offline non-prefiled bill and blacklisted bill");
     Check((await Run("prefiled",s,"2023-24")).All(u=>u.Result==null),"full sync preserves prefiled membership");
     Check((await Run("archive",s with{Whitelist=[]})).Count(u=>u.Result!=null)==2,"other biennium retained");
@@ -106,7 +108,7 @@ try
     var changed=await Run("archive",s with{Whitelist=["Revised tax","absent keyword"],Blacklist=["1386"]},"2023-24");
     Check(changed.All(u=>u.Result?.Document.BillId!="HB 1386"),"cache respects updated filters");
     var dir=Path.Combine(text.ArchiveRoot,"search-cache-v1","2023-24");
-    await File.WriteAllTextAsync(Path.Combine(dir,"titles.gz"),"bad gzip");
+    await File.WriteAllTextAsync(Path.Combine(dir,"titles-v2.gz"),"bad gzip");
     Check(Matches(await Run("archive",s with{Whitelist=["Revised tax"]},"2023-24"))==Matches(cold),"rebuild corrupt cache");
     fake.Offline=false;
     fake.DenyBillDownloads=true;
@@ -138,10 +140,11 @@ sealed class Fixture : HttpMessageHandler
         var url=req.RequestUri!;
         if(url.Host=="lawfilesext.leg.wa.gov"){
             if(DenyBillDownloads){DeniedDownloads++;throw new Exception("Unexpected bill download.");}
+            if(url.AbsolutePath.StartsWith("/8600-"))return Ok("<div>SENATE RESOLUTION 8600</div><div>BE IT RESOLVED, That a committee be appointed.</div>");
             if(ArchiveMode && url.AbsolutePath=="/1234.htm")return Ok("<div>Tax fee for archived bill.</div>");
             if(ArchiveMode && NewText)return Ok("<div>Revised tax fee.</div>");
             if(url.ToString()!=Url)throw new Exception("Blacklisted bill was fetched.");
-            TextCalls++;return Ok("<div>A TAX <em>fee</em> applies.</div>");
+            TextCalls++;return Ok("<div>AN ACT Relating to municipal</div><div>tax rates; amending RCW.</div><div>A TAX <em>fee</em> applies.</div>");
         }
         if(url.Host=="api.openai.com"){
             string input=await req.Content!.ReadAsStringAsync(ct);
@@ -159,7 +162,7 @@ sealed class Fixture : HttpMessageHandler
             "GetPrefiledLegislation"=>bill+bill.Replace("1386","1234"),
             "GetCommitteeMeetings"=>meeting+meeting.Replace("<AgendaId>1","<Cancelled>true</Cancelled><AgendaId>2"),
             "GetCommitteeMeetingItems" when url.Query=="?agendaId=1"=>item+item.Replace("Public","Executive"),
-            "GetAllDocumentsByClass" when ArchiveMode && url.Query.Contains("2023-24")=>doc+doc.Replace("1386","1234")+doc.Replace("1386","1999"),
+            "GetAllDocumentsByClass" when ArchiveMode && url.Query.Contains("2023-24")=>doc+doc.Replace("HB 1386","SR 8600").Replace("1386.htm","8600-Senate%20organized,%20ready.htm").Replace(">1386<",">8600<")+doc.Replace("1386","1999"),
             "GetAllDocumentsByClass"=>doc+doc.Replace("1386","1234"),
             "GetDocumentsByClass"=>doc+doc.Replace("1386","1234")+(hearingQuery && !ArchiveMode ? laterDocument : ""),
             "GetLegislativeStatusChangesByBillId" when url.Query.Contains("SHB%201386")=>"",
