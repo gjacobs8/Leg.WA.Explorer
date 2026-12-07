@@ -217,11 +217,17 @@ public partial class MainWindow : Window
         var query=new Search(mode,(string)Biennium.SelectedItem,DateOnly.FromDateTime(FromDate.SelectedDate??Settings.PacificNow),
             mode=="hearings"?int.Parse(Days.Text):14,string.IsNullOrWhiteSpace(Bill.Text)?null:Bill.Text.Trim(),Browse.IsChecked==true,WatchOnly.IsChecked==true);
         rows.Clear();resultSet=lists!.ActiveSet;Log.Clear();Status.Text="Searching…";
+        var refresh=Stopwatch.StartNew();
         await foreach(var u in reviewer.RunAsync(query,profile,ct))
         {
             Show(u);
             if(u.Result is {} row && !settings!.Blacklist.Contains(Settings.BillNumber(row.Document.BillId)))
                 rows.Add(row);
+            if(refresh.ElapsedMilliseconds>=60)
+            {
+                await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.Background);
+                refresh.Restart();
+            }
         }
     });
     private void Show(Update u)

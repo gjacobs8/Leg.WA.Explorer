@@ -18,12 +18,27 @@ public sealed class BillText(HttpClient http, string cache, string? archiveRoot 
         return Path.Combine(ArchiveRoot,doc.Biennium,Settings.BillNumber(doc.BillId),doc.Revision!,file);
     }
 
+    internal FileInfo ArchivedTextFile(Document doc)
+    {
+        var current=new FileInfo(SnapshotFile(doc,"bill.txt"));
+        if(current.Exists)return current;
+        var legacy=new FileInfo(Path.Combine(ArchiveRoot,Settings.BillNumber(doc.BillId),doc.Biennium,doc.Revision!,"bill.txt"));
+        return legacy.Exists ? legacy : current;
+    }
+
     public static Uri OfficialUri(string raw)
     {
         if (!Uri.TryCreate(raw, UriKind.Absolute, out var u) || u.Host != "lawfilesext.leg.wa.gov" ||
             (u.Scheme != "http" && u.Scheme != "https") || !u.IsDefaultPort || u.UserInfo.Length != 0)
             throw new InvalidDataException("Missing or unexpected official bill HTML URL.");
         return new UriBuilder(u) { Scheme = "https", Port = -1 }.Uri;
+    }
+
+    internal FileInfo OnlineTextFile(Document doc)
+    {
+        var uri=OfficialUri(doc.Url);
+        string key=Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes("v1|" + uri + "|" + doc.Modified)));
+        return new FileInfo(Path.Combine(cache,key+".txt"));
     }
 
     public async Task<string> ReadAsync(Document doc, CancellationToken ct)
@@ -41,8 +56,7 @@ public sealed class BillText(HttpClient http, string cache, string? archiveRoot 
         }
         var uri = OfficialUri(doc.Url);
         Directory.CreateDirectory(cache);
-        string key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes("v1|" + uri + "|" + doc.Modified)));
-        string file = Path.Combine(cache, key + ".txt");
+        string file = OnlineTextFile(doc).FullName;
         if (doc.Modified.Length > 0 && File.Exists(file)) return await File.ReadAllTextAsync(file, ct);
         string html = await http.GetStringAsync(uri, ct);
         string text = Extract(html);

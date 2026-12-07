@@ -48,6 +48,12 @@ On macOS or Linux substitute `dotnet run/WALeg.dll` for the Windows launcher. `h
 - **Ignore list** operates on the four-digit bill number during search and scoring. Archive sync downloads every tracked family. For example, **1386**, **HB 1386** and **SHB 1386** exclude the same bill family. The ignore list applies to every biennium searched with that profile, including browsing and scoring.
 - Retrieval failures are reported separately. The CLI returns 0 for a completed search, 2 for a failure or partial search, and 130 for keyboard cancellation. **--json** emits match, progress, warning and done records, one per line. Look at the final counts to distinguish a complete zero-match search from partial coverage.
 
+## Search speed
+
+Use **Full archive (local)** after syncing a biennium to search without contacting the Legislature. Broad searches save titles and exact match excerpts (including the absence of a match) per search term and text-file version under **Bills/search-cache-v1**. Changing watch and ignore lists reuses those results. A newly added term needs an initial scan; a new bill revision only needs indexing for that revision. The cache is optional and can be rebuilt from the archive. Narrow local searches read the selected bills directly.
+
+**All bills (online)** still asks the Legislature for its current catalog. For documents with a matching official URL and modification timestamp it reuses the synced copy. Broad online searches can also reuse saved match results for versioned text. Downloading previously unseen bills still depends on the Legislature’s response time.
+
 ## Named lists and HTML export
 
 Choose **Local Government**, **Parental Rights**, **Taxes**, or **Default** in the list set dropdown. The first three include editable example search terms. Use **New set** to create another topic. **Edit lists** lets you rename the set and edit search terms, ignored bill numbers and watched bill numbers. The desktop saves changes into the currently selected settings file. Older single-list settings open as a Default set.

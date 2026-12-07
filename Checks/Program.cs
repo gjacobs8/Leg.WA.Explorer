@@ -99,6 +99,20 @@ try
     string detail=File.ReadAllText(Path.Combine(Path.GetDirectoryName(page)!,"2025-26-1386.html"));
     Check(indexHtml.Contains("BillNumber=1386&amp;Year=2025") && indexHtml.Contains("2025-26-1386.html") &&
         detail.Contains("A &lt; B &amp; C") && versions.All(v=>detail.Contains(v.Revision!)),"HTML index, official link, encoded text and grouped revisions");
+    var cold=await Run("archive",s with{Whitelist=["Revised tax"]},"2023-24");
+    var warm=await Run("archive",s with{Whitelist=["Revised tax"]},"2023-24");
+    string Matches(List<Update> events)=>System.Text.Json.JsonSerializer.Serialize(events.Where(u=>u.Result!=null).Select(u=>u.Result));
+    Check(cold.Any(u=>u.Result!=null) && Matches(cold)==Matches(warm),"identical cached excerpts");
+    var changed=await Run("archive",s with{Whitelist=["Revised tax","absent keyword"],Blacklist=["1386"]},"2023-24");
+    Check(changed.All(u=>u.Result?.Document.BillId!="HB 1386"),"cache respects updated filters");
+    var dir=Path.Combine(text.ArchiveRoot,"search-cache-v1","2023-24");
+    await File.WriteAllTextAsync(Path.Combine(dir,"titles.gz"),"bad gzip");
+    Check(Matches(await Run("archive",s with{Whitelist=["Revised tax"]},"2023-24"))==Matches(cold),"rebuild corrupt cache");
+    fake.Offline=false;
+    fake.DenyBillDownloads=true;
+    var refreshed=await Run("all",s with{Whitelist=[],Blacklist=[]},"2023-24");
+    Check(refreshed.Count(u=>u.Result!=null)==3 && !refreshed.Any(u=>u.Kind=="warning") && fake.DeniedDownloads==0,"online catalog uses archived documents");
+    fake.DenyBillDownloads=false;
     string promptPath=Path.Combine(tmp,"preferences","prompts.json");
     var prompts=new PromptStore(promptPath);
     prompts.Save("City costs","Check municipal costs.");
@@ -114,7 +128,8 @@ static void Check(bool ok,string label){if(!ok)throw new Exception("Failed "+lab
 sealed class Fixture : HttpMessageHandler
 {
     public const string Url="https://lawfilesext.leg.wa.gov/1386.htm";
-    public int TextCalls,ScoreCalls;
+    public int TextCalls,ScoreCalls,DeniedDownloads;
+    public bool DenyBillDownloads;
     public bool ArchiveMode,NewText,Offline,PrefilingEnded;
     private bool hearingQuery;
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage req,CancellationToken ct)
@@ -122,6 +137,7 @@ sealed class Fixture : HttpMessageHandler
         if(Offline) throw new Exception("Offline search attempted network access.");
         var url=req.RequestUri!;
         if(url.Host=="lawfilesext.leg.wa.gov"){
+            if(DenyBillDownloads){DeniedDownloads++;throw new Exception("Unexpected bill download.");}
             if(ArchiveMode && url.AbsolutePath=="/1234.htm")return Ok("<div>Tax fee for archived bill.</div>");
             if(ArchiveMode && NewText)return Ok("<div>Revised tax fee.</div>");
             if(url.ToString()!=Url)throw new Exception("Blacklisted bill was fetched.");

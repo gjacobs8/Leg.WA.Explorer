@@ -183,6 +183,18 @@ public sealed class BillArchive(LegislatureClient api, BillText texts)
         return true;
     }
 
+    internal async Task<Dictionary<(string Url,string Modified),Document>> PublishedCopies(string biennium,CancellationToken ct)
+    {
+        var copies=new Dictionary<(string,string),Document>();
+        var index=await ReadIndex(ct);
+        foreach(var entry in index.Entries)
+        {
+            var doc=entry.Doc;
+            if(doc.Biennium==biennium && doc.Modified.Length!=0) copies[(doc.Url,doc.Modified)]=doc;
+        }
+        return copies;
+    }
+
     public async IAsyncEnumerable<Update> SearchAsync(Search query,Settings settings,[EnumeratorCancellation] CancellationToken ct=default)
     {
         var index=await ReadIndex(ct);
@@ -191,7 +203,10 @@ public sealed class BillArchive(LegislatureClient api, BillText texts)
         var blocked=settings.Blacklist.Select(Settings.BillNumber).ToHashSet();
         var current=index.Current.ToHashSet();
         string? only=query.Bill==null?null:Settings.BillNumber(query.Bill);
-        var terms=new TermMatcher(settings.Whitelist);
+        ArchiveSearchCache? cache=null;
+        var matcher=new TermMatcher(settings.Whitelist);
+        bool narrow=only!=null || query.WatchOnly || query.Mode=="prefiled" && current.Count<50;
+
         int count=0,matched=0,errors=0;
         foreach(var entry in index.Entries.AsEnumerable().Reverse())
         {
@@ -201,16 +216,32 @@ public sealed class BillArchive(LegislatureClient api, BillText texts)
             string num=Settings.BillNumber(doc.BillId);
             if(blocked.Contains(num) || query.WatchOnly && !watch.Contains(num) || only!=null && only!=num) continue;
             if(query.Mode=="prefiled" && !current.Contains(new(doc.Biennium,num))) continue;
-            string? body=null,error=null;
-            try { body=await texts.ReadAsync(doc,ct); }
-            catch(Exception e) when (!ct.IsCancellationRequested){error=e.Message;}
-            if(error!=null){errors++;yield return new("warning",$"{doc.BillId} {doc.Revision}: {error}");continue;}
+            string title="",readError="";
+            List<Hit> hits=[];
+            try
+            {
+                if(narrow)
+                {
+                    string body=await texts.ReadAsync(doc,ct);
+                    title=Reviewer.Title(body);
+                    hits=matcher.Find(body);
+                }
+                else
+                {
+                    cache??=await ArchiveSearchCache.Open(Root,query.Biennium,settings.Whitelist,ct);
+                    (title,hits)=await cache.Inspect(texts,doc,ct);
+                }
+            }
+            catch(Exception e) when (!ct.IsCancellationRequested){readError=e.Message;}
+            if(readError.Length!=0){errors++;yield return new("warning",$"{doc.BillId} {doc.Revision}: {readError}");continue;}
             count++;
-            var hits=terms.Find(body!);
+            if(count%250==0)yield return new("progress",$"{count} archived versions searched, {matched} matched.");
+
             if(!query.Browse && !watch.Contains(num) && settings.Whitelist.Length!=0 && hits.Count==0) continue;
             matched++;
-            yield return new("match",doc.BillId,new(doc,Reviewer.Title(body!),hits,[]));
+            yield return new("match",doc.BillId,new(doc,title,hits,[]));
         }
+        if(cache!=null) await cache.Flush(ct);
         yield return new("done",$"{count} archived versions searched, {matched} matched, {errors} retrieval issues. Last sync {index.Synced:u}");
     }
 }

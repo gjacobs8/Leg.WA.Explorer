@@ -67,10 +67,21 @@ public sealed class Reviewer(LegislatureClient api, BillText texts)
                 }
             }
         }
+        bool watchLookup=q.Mode=="all" && q.WatchOnly && only==null && watch.Count<=32;
+        if(watchLookup)
+            foreach(string num in watch.Where(Wanted)) selected.TryAdd((q.Biennium,num),[]);
         if (q.Mode == "all" && only != null) selected.Add((q.Biennium, only), []);
-        var groups = q.Mode == "all" && only == null
+        var groups = q.Mode == "all" && only == null && !watchLookup
             ? new[] { (q.Biennium, Number: (string?)null) }
             : selected.Keys.Select(k => (k.Biennium, Number: (string?)k.Number)).ToArray();
+        Dictionary<(string Url,string Modified),Document> copies=[];
+        if(groups.Length>0)
+        {
+            try { copies=await Archive.PublishedCopies(q.Biennium,ct); }
+            catch(Exception e) when(e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or InvalidDataException)
+            { /* The online scope also works without a readable local archive. */ }
+        }
+        ArchiveSearchCache? searchCache=null;
         int scanned = 0, matches = 0;
         foreach (var group in groups)
         {
@@ -103,10 +114,12 @@ public sealed class Reviewer(LegislatureClient api, BillText texts)
                 yield return new("warning", $"No published bill text for {group.Biennium} bill {group.Number}.");
             }
             if (group.Number == null) yield return new("progress", $"Searching {documents.Length} eligible bill versions…");
+            if(documents.Length>=50 && group.Number==null)
+                searchCache??=await ArchiveSearchCache.Open(texts.ArchiveRoot,q.Biennium,settings.Whitelist,ct);
             foreach (var batch in documents.Chunk(4))
             {
                 ct.ThrowIfCancellationRequested();
-                foreach (var outcome in await Task.WhenAll(batch.Select(d => InspectAsync(d,matcher,ct))))
+                foreach (var outcome in await Task.WhenAll(batch.Select(d => InspectAsync(d,matcher,copies.GetValueOrDefault((d.Url,d.Modified)),searchCache,ct))))
                 {
                     var doc = outcome.Document;
                     if (outcome.Error != null)
@@ -126,16 +139,31 @@ public sealed class Reviewer(LegislatureClient api, BillText texts)
                 }
             }
         }
+        if(searchCache!=null)await searchCache.Flush(ct);
         yield return new("done", $"{scanned} versions searched, {matches} matched, {errors} retrieval issues.");
     }
 
     private async Task<(Document Document, string Title, List<Hit> Hits, string? Error)> InspectAsync(
-        Document doc, TermMatcher matcher, CancellationToken ct)
+        Document doc, TermMatcher matcher, Document? archived, ArchiveSearchCache? cache, CancellationToken ct)
     {
         try
         {
-            string body = await texts.ReadAsync(doc,ct);
-            return (doc, Title(body), matcher.Find(body), null);
+            async ValueTask<(string Title,List<Hit> Hits)> Inspect(Document source)
+            {
+                if(cache!=null && (source.Revision!=null || source.Modified.Length!=0))
+                    return await cache.Inspect(texts,source,ct).ConfigureAwait(false);
+                string body=await texts.ReadAsync(source,ct).ConfigureAwait(false);
+                return (Title(body),matcher.Find(body));
+            }
+            (string Title,List<Hit> Hits) result;
+            if(archived==null)result=await Inspect(doc);
+            else
+            {
+                try { result=await Inspect(archived); }
+                catch(Exception e) when(e is IOException or UnauthorizedAccessException)
+                { result=await Inspect(doc); }
+            }
+            return (doc,result.Title,result.Hits,null);
         }
         catch (Exception e) when (!ct.IsCancellationRequested) { return (doc,"",[],e.Message); }
     }
