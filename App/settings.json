@@ -91,5 +91,5 @@
   ],
   "prompt": "Rate how much attention this bill warrants for a Washington city councilmember. Consider local costs, unfunded mandates, taxes, fees, permitting delays and effects on municipal authority. Explain who is affected, distinguish added or removed language, and identify uncertainty. Use 0 for minimal concern and 100 for highest concern.",
   "model": "gpt-4.1-mini",
-  "schemaVersion": 2
+  "schemaVersion": 3
 }

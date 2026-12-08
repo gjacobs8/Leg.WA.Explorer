@@ -38,7 +38,7 @@ On macOS or Linux substitute `dotnet run/cli/WALeg.dll` for the Windows launcher
 
 ## Reviewing a bill
 
-The far-left column displays the active set’s note. Right-click to watch or ignore a bill and enter a note. Select **Include ignored bills** to review their notes. Use **Edit lists…** to edit notes and the set’s OpenAI prompt. **Read full text** preserves official underlining and strikethrough. **View changes…** compares the displayed revision with the preceding available version. Without a predecessor it shows the official markup.
+The far-left column displays the shared bill note from the selected settings file. Right-click to watch or ignore a bill and enter a note. Select **Include ignored bills** to review their notes. Use **Edit lists…** to edit notes and the set’s OpenAI prompt. **Read full text** preserves official underlining and strikethrough. **View changes…** compares the displayed revision with the preceding available version. Without a predecessor it shows the official markup.
 
 ## Search behavior
 
@@ -58,7 +58,7 @@ The far-left column displays the active set’s note. Right-click to watch or ig
 
 Choose **Gender**, **Sheriff**, **Firearms / 2A**, **Local Government**, **Parental Rights**, **Taxes**, or **Default** in the list set dropdown. The first three include editable example search terms. Use **New set** to create another topic. **Edit lists** lets you rename the set and edit search terms, ignored bill numbers and watched bill numbers. The desktop saves changes into the currently selected settings file. Older single-list settings open as a Default set.
 
-Right-click a result to **Add to Ignore list** or **Add to Watch list** for the active set. Classification applies to the bill number across revisions and selected biennia. Moving a bill to one list removes it from the opposite list in that set. Other sets are independent. Watched bills qualify even without a search term match. **Watched bills only** narrows results to just those numbers in the selected search scope. Sync still archives all eligible bills.
+Right-click a result to **Add to Ignore list** or **Add to Watch list** for the active set. Classification applies to the bill number across revisions and selected biennia. Moving a bill to one list removes it from the opposite list in that set. Watch and ignore membership remains independent in each set. Bill notes are shared across sets, and selecting a set reruns the current search. Watched bills qualify even without a search term match. **Watched bills only** narrows results to just those numbers in the selected search scope. Sync still archives all eligible bills.
 
 After a search, click **Export HTML…** and choose a destination. A new folder contains **index.html** and a local detail page for each bill in each biennium. The index and detail pages link to the official Legislature bill summary. Each exported version links to its official text. The export includes the displayed results, matching excerpts and hearing notes. To share it, send the whole folder. The browser interface downloads the same report as a ZIP. Example CLI command:
 

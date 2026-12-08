@@ -55,7 +55,8 @@ public partial class MainWindow : Window
         var sets=new ComboBox{ItemsSource=Sets.ItemsSource,SelectedItem=Sets.SelectedItem};
         var sync=new CheckBox{Content="Get latest bills before starting?"};
         if(!ReviewDialogs.Ask(this,"Start bill review",("Legislative year (searches its two-year biennium)",years),("Search set",sets),("",sync))){Close();return;}
-        Biennium.SelectedItem=Settings.Biennium((int)years.SelectedItem); Sets.SelectedItem=sets.SelectedItem;
+        Biennium.SelectedItem=Settings.Biennium((int)years.SelectedItem);
+        if(sets.SelectedItem is string chosen && chosen!=lists.ActiveSet && !SaveLists(lists with{ActiveSet=chosen},true))return;
         await Work(async ct=>{if(sync.IsChecked==true)await SyncSelected(ct);ct.ThrowIfCancellationRequested();await SearchSelected(ct);});
     }
     private void Load(string path)
@@ -91,26 +92,27 @@ public partial class MainWindow : Window
         }
         catch(Exception ex){Status.Text=ex.Message;return false;}
     }
-    private void SetChanged(object sender,SelectionChangedEventArgs e)
+    private async void SetChanged(object sender,SelectionChangedEventArgs e)
     {
         if(updatingSets || lists==null || Sets.SelectedItem is not string name || name==lists.ActiveSet)return;
-        if(!SaveLists(lists with{ActiveSet=name},true)) ApplyLists(lists,false);
+        if(SaveLists(lists with{ActiveSet=name},true)) await Work(SearchSelected);
+        else ApplyLists(lists,false);
     }
     private void EditSet(object sender,RoutedEventArgs e)=>OpenEditor(false);
     private void NewSet(object sender,RoutedEventArgs e)=>OpenEditor(true);
-    private void OpenEditor(bool create)
+    private async void OpenEditor(bool create)
     {
         if(lists==null)return;
         var edit=new ListEditor(lists,create){Owner=this};
-        if(edit.ShowDialog()==true && edit.Edited!=null)SaveLists(edit.Edited,true);
+        if(edit.ShowDialog()==true && edit.Edited!=null && SaveLists(edit.Edited,true))await Work(SearchSelected);
     }
-    private void DeleteSet(object sender,RoutedEventArgs e)
+    private async void DeleteSet(object sender,RoutedEventArgs e)
     {
         if(lists==null)return;
         if(lists.ListSets.Length==1){Status.Text="Keep at least one list set.";return;}
         if(MessageBox.Show(this,$"Delete the {lists.ActiveSet} list set?","Delete list set",MessageBoxButton.YesNo)!=MessageBoxResult.Yes)return;
         var rest=lists.ListSets.Where(s=>s.Name!=lists.ActiveSet).ToArray();
-        SaveLists(lists with{ListSets=rest,ActiveSet=rest[0].Name},true);
+        if(SaveLists(lists with{ListSets=rest,ActiveSet=rest[0].Name},true))await Work(SearchSelected);
     }
     private void ResultRowLoaded(object sender,DataGridRowEventArgs e)
     {
@@ -134,9 +136,9 @@ public partial class MainWindow : Window
             menu.PlacementTarget is not DataGridRow {Item:Result row})return;
         var set=lists.Find(lists.ActiveSet);
         string num=Settings.BillNumber(row.Document.BillId);
-        var note=new TextBox{Text=set.Notes.GetValueOrDefault(num,"")};
+        var note=new TextBox{Text=lists.Notes.GetValueOrDefault(num,"")};
         if(!ReviewDialogs.Ask(this,watch?"Add to watch list":"Add to ignore list",($"Note for {row.Document.BillId} (e.g. Good or Bad)",note)))return;
-        if(!SaveLists(lists.WithSet(set.Name,set.Classify(num,watch,note.Text)),false))return;
+        if(!SaveLists(lists.WithSet(set.Name,set.Classify(num,watch),new Dictionary<string,string>{[num]=note.Text}),false))return;
         foreach(var itemRow in rows.Where(r=>Settings.BillNumber(r.Document.BillId)==num).ToArray())
             rows[rows.IndexOf(itemRow)]=itemRow with {Note=note.Text.Trim()};
         if(!watch && IncludeIgnored.IsChecked!=true)foreach(var r in rows.Where(r=>Settings.BillNumber(r.Document.BillId)==num).ToArray())rows.Remove(r);

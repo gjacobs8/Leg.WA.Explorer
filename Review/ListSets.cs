@@ -7,7 +7,6 @@ namespace WALeg.Review;
 public sealed record ListSet(string Name,string[] SearchTerms,string[] IgnoreList,string[] WatchList)
 {
     public string? Prompt { get; init; }
-    public Dictionary<string,string> Notes { get; init; } = new();
     public ListSet Normalize()
     {
         if(string.IsNullOrWhiteSpace(Name) || SearchTerms==null || IgnoreList==null || WatchList==null)
@@ -17,44 +16,69 @@ public sealed record ListSet(string Name,string[] SearchTerms,string[] IgnoreLis
         var ignore=IgnoreList.Select(Settings.BillNumber).Distinct().ToArray();
         var watch=WatchList.Select(Settings.BillNumber).Distinct().ToArray();
         if(ignore.Intersect(watch).Any()) throw new ArgumentException("A bill can appear on only one of the watch and ignore lists in a set.");
-        return this with { Name=Name.Trim(),SearchTerms=terms,IgnoreList=ignore,WatchList=watch,Notes=Notes.Where(p=>ignore.Contains(p.Key)||watch.Contains(p.Key)).ToDictionary() };
+        return this with { Name=Name.Trim(),SearchTerms=terms,IgnoreList=ignore,WatchList=watch };
     }
 
-    public ListSet Classify(string billId,bool watch,string? note=null)
+    public ListSet Classify(string billId,bool watch)
     {
         string n=Settings.BillNumber(billId);
         var ignored=IgnoreList.Where(x=>x!=n);
         var watched=WatchList.Where(x=>x!=n);
-        var notes=new Dictionary<string,string>(Notes);
-        if(note!=null) notes[n]=note.Trim();
-        return this with{Notes=notes,IgnoreList=(watch?ignored:ignored.Append(n)).ToArray(),WatchList=(watch?watched.Append(n):watched).ToArray()};
+        return this with{IgnoreList=(watch?ignored:ignored.Append(n)).ToArray(),WatchList=(watch?watched.Append(n):watched).ToArray()};
     }
 }
 
 public sealed record ListSettings(string ActiveSet,ListSet[] ListSets,string Prompt,string Model)
 {
+    public Dictionary<string,string> Notes {get;init;} = new();
     public int SchemaVersion { get; init; }
     public ListSet Find(string name)=>ListSets.FirstOrDefault(s=>s.Name.Equals(name,StringComparison.OrdinalIgnoreCase))
         ?? throw new ArgumentException($"Unknown list set '{name}'.");
     public Settings For(string? name=null)
     {
         var set=Find(name??ActiveSet);
-        return new(set.SearchTerms,set.IgnoreList,set.Prompt??Prompt,Model){WatchList=set.WatchList,Notes=set.Notes};
+        return new(set.SearchTerms,set.IgnoreList,set.Prompt??Prompt,Model){WatchList=set.WatchList,Notes=Notes};
     }
-    public ListSettings WithSet(string? previous,ListSet value)
+    public ListSettings WithSet(string? previous,ListSet value, IReadOnlyDictionary<string,string>? edits=null)
     {
         var set=value.Normalize();
         if(ListSets.Any(s=>s.Name!=previous && s.Name.Equals(set.Name,StringComparison.OrdinalIgnoreCase)))
             throw new ArgumentException("A set with that name already exists.");
         var sets=previous==null?ListSets.Append(set):ListSets.Select(s=>s.Name==previous?set:s);
-        return this with{ListSets=sets.ToArray(),ActiveSet=set.Name};
+        var notes=new Dictionary<string,string>(Notes);
+        if(edits!=null)
+            foreach(var (bill,text) in edits)
+            {
+                string number=Settings.BillNumber(bill);
+                if(string.IsNullOrWhiteSpace(text)) notes.Remove(number);
+                else notes[number]=text.Trim();
+            }
+        return this with{ListSets=sets.ToArray(),ActiveSet=set.Name,Notes=notes};
     }
     public static ListSettings Parse(string json)
     {
         var data=JsonNode.Parse(json)?.AsObject()??throw new ArgumentException("Invalid settings file.");
         ListSettings book;
         if(data.ContainsKey("listSets"))
+        {
+            // Older profiles stored separate annotations for the same bill in each set.
+            var old=new List<(string Number,string Set,string Text)>();
+            foreach(var node in data["listSets"]!.AsArray())
+            {
+                var set=node!.AsObject();
+                if(set.Remove("notes",out var legacy) && legacy!=null)
+                    foreach(var (bill,text) in legacy.AsObject())
+                        if(!string.IsNullOrWhiteSpace((string?)text))
+                            old.Add((Settings.BillNumber(bill),(string)set["name"]!,((string)text!).Trim()));
+            }
             book=data.Deserialize<ListSettings>(Settings.Json)??throw new ArgumentException("Invalid list settings.");
+            foreach(var group in old.GroupBy(n=>n.Number))
+            {
+                var distinct=group.DistinctBy(n=>n.Text).ToArray();
+                book.Notes.TryAdd(group.Key,distinct.Length==1 ? distinct[0].Text :
+                    string.Join(" / ",distinct.Select(n=>$"{n.Set}: {n.Text}")));
+            }
+        }
         else
         {
             // Existing single-set settings become an editable Default set.
@@ -76,7 +100,7 @@ public sealed record ListSettings(string ActiveSet,ListSet[] ListSets,string Pro
         var normalized=book.ListSets.Select(s=>s.Normalize()).ToArray();
         if(normalized.Select(s=>s.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count()!=normalized.Length)
             throw new ArgumentException("List set names must be unique.");
-        book=book with{ListSets=normalized};
+        book=book with{ListSets=normalized,SchemaVersion=Math.Max(3,book.SchemaVersion)};
         return book with{ActiveSet=book.Find(book.ActiveSet).Name};
     }
     public string Save(string path,string expected)

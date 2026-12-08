@@ -50,14 +50,14 @@ function setProfile(s){
  const sets=s.listSets??[{name:'Default',searchTerms:s.searchTerms??s.whitelist,ignoreList:s.ignoreList??s.blacklist,watchList:s.watchList??[]}];
  if(!Array.isArray(sets)||!sets.length||!sets.every(v=>typeof v.name==='string'&&[v.searchTerms,v.ignoreList,v.watchList].every(Array.isArray))||typeof s.prompt!=='string'||typeof s.model!=='string')throw Error('Invalid list settings.');
  const name=s.activeSet??sets[0].name;if(!sets.some(v=>v.name===name))throw Error('Unknown active set.');
- book=structuredClone({schemaVersion:s.schemaVersion??1,activeSet:name,listSets:sets,prompt:s.prompt,model:s.model});
+ book=structuredClone({schemaVersion:s.schemaVersion??1,notes:s.notes??{},activeSet:name,listSets:sets,prompt:s.prompt,model:s.model});
  el('prompt').value=book.prompt;el('model').value=book.model;showSet();clearResults();
 }
 function clearResults(){exportRows=[];el('export').disabled=true;el('results').replaceChildren();}
-el('sets').onchange=()=>{profile();book.activeSet=el('sets').value;showSet();clearResults();};
+el('sets').onchange=()=>{profile();book.activeSet=el('sets').value;showSet();run(mode);};
 el('newSet').onclick=()=>{const name=window.prompt('New set name')?.trim();if(!name)return;
  if(book.listSets.some(s=>s.name.toLowerCase()===name.toLowerCase())){el('profileStatus').textContent='Name already exists.';return;}
- profile();book.listSets.push({name,searchTerms:[],ignoreList:[],watchList:[]});book.activeSet=name;showSet();clearResults();
+ profile();book.listSets.push({name,searchTerms:[],ignoreList:[],watchList:[]});book.activeSet=name;showSet();run(mode);
 };
 el('export').onclick=async()=>{try{
  const r=await post('/export',{setName:exportSet,results:exportRows});if(!r.ok)throw Error(await r.text());
