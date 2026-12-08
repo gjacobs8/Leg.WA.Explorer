@@ -53,7 +53,9 @@ internal static class Program
                 }
                 opt.Add(key,val);
             }
-            string settingsPath = opt.GetValueOrDefault("settings") ?? Path.Combine(AppContext.BaseDirectory,"settings.json");
+            var appDir = new DirectoryInfo(AppContext.BaseDirectory);
+            string profileDir = appDir.Name == "cli" && appDir.Parent?.Name == "run" ? appDir.Parent.FullName : appDir.FullName;
+            string settingsPath = opt.GetValueOrDefault("settings") ?? Path.Combine(profileDir,"settings.json");
 
             using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(3) };
             var texts = new BillText(http,Path.Combine(DataDir,"text"));

@@ -107,9 +107,11 @@ try
     Check(cold.Any(u=>u.Result!=null) && Matches(cold)==Matches(warm),"identical cached excerpts");
     var changed=await Run("archive",s with{Whitelist=["Revised tax","absent keyword"],Blacklist=["1386"]},"2023-24");
     Check(changed.All(u=>u.Result?.Document.BillId!="HB 1386"),"cache respects updated filters");
-    var dir=Path.Combine(text.ArchiveRoot,"search-cache-v1","2023-24");
-    await File.WriteAllTextAsync(Path.Combine(dir,"titles-v2.gz"),"bad gzip");
-    Check(Matches(await Run("archive",s with{Whitelist=["Revised tax"]},"2023-24"))==Matches(cold),"rebuild corrupt cache");
+    var dbFile=Path.Combine(text.ArchiveRoot,"search-sqlite","2023-24.sqlite3");
+    Check(File.Exists(dbFile),"SQLite archive created");
+    File.Move(dbFile,dbFile+".bak");
+    Check(Matches(await Run("archive",s with{Whitelist=["Revised tax"]},"2023-24"))==Matches(cold),"offline SQLite migration from the previous archive");
+    Check(Matches(await Run("archive",s with{Whitelist=["REVISED TAX"]},"2023-24")).Contains("HB 1386"),"new terms across existing SQLite index");
     fake.Offline=false;
     fake.DenyBillDownloads=true;
     var refreshed=await Run("all",s with{Whitelist=[],Blacklist=[]},"2023-24");

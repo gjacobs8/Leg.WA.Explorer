@@ -20,7 +20,7 @@ article h3{margin:0;font:600 22px Georgia,serif}article p{margin:6px 0 10px}a{co
 </style></head><body>
 <header><span class="brand">WALeg</span><a href="https://leg.wa.gov/" target="_blank" rel="noreferrer">Washington Legislature ↗</a></header>
 <main><h1>Bill review</h1><section class="panel" aria-label="Bill search">
-<nav aria-label="Search scope"><button data-mode="prefiled" aria-pressed="true">Prefiled (local)</button><button data-mode="archive" aria-pressed="false">Full archive</button><button data-mode="hearings" aria-pressed="false">Public hearings</button><button data-mode="all" aria-pressed="false">All bills</button></nav>
+<nav aria-label="Search scope"><button data-mode="prefiled" aria-pressed="false">Prefiled (local)</button><button data-mode="archive" aria-pressed="true">Full archive</button><button data-mode="hearings" aria-pressed="false">Public hearings</button><button data-mode="all" aria-pressed="false">All bills</button></nav>
 <div class="row"><label>Biennium<select id="bien"></select></label><label id="fromField" hidden>From (Pacific)<input type="date" id="from"></label><label id="daysField" hidden>Days ahead<input id="days" type="number" value="14" min="1" max="90"></label><label>Bill number (optional)<input id="bill" size="18" placeholder="e.g. HB 1386"></label></div>
 <label>List set <select id="sets"></select></label> <button id="newSet">New set</button>
 <details><summary>Search settings &amp; scoring prompt</summary>
@@ -34,7 +34,7 @@ article h3{margin:0;font:600 22px Georgia,serif}article p{margin:6px 0 10px}a{co
 <div class="resultsHead"><h2>Results</h2><button id="export" disabled>Export HTML</button><span id="status" role="status">Choose a scope and search.</span></div><div id="warnings" role="alert"></div><div id="results"></div></main>
 <script>
 const el=id=>document.getElementById(id);
-let mode='prefiled', defaults, controller;
+let mode='archive', defaults, controller;
 const parts=id=>el(id).value.split(/\r?\n/).map(v=>v.trim()).filter(Boolean);
 let book,exportRows=[],exportSet='';
 function active(){return book.listSets.find(s=>s.name===book.activeSet);}

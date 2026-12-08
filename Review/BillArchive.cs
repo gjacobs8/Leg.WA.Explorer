@@ -146,6 +146,13 @@ public sealed class BillArchive(LegislatureClient api, BillText texts)
         string tmp=IndexPath+".tmp";
         await File.WriteAllTextAsync(tmp,JsonSerializer.Serialize(updated,Settings.Json),ct);
         File.Move(tmp,IndexPath,true);
+        var periods = biennium == null ? tracked.Select(b=>b.Biennium).Distinct() : new[]{biennium};
+        foreach (string period in periods)
+        {
+            using var db = new SqliteArchive(Root,period);
+            await foreach (var update in db.Refresh(texts,_=>Task.FromResult(updated),ct))
+                yield return update;
+        }
         string scope=catalog==null ? $"{current.Count} currently prefiled, {tracked.Count} tracked" : $"{biennium}: {catalog.Count} bills checked";
         yield return new("done",$"{scope}, {added} new revisions, {errors} retrieval issues.");
     }
@@ -197,51 +204,13 @@ public sealed class BillArchive(LegislatureClient api, BillText texts)
 
     public async IAsyncEnumerable<Update> SearchAsync(Search query,Settings settings,[EnumeratorCancellation] CancellationToken ct=default)
     {
-        var index=await ReadIndex(ct);
-        if(index.Synced==default){yield return new("warning","No local snapshot yet. Sync bills first.");yield break;}
-        var watch=settings.WatchList.ToHashSet();
-        var blocked=settings.Blacklist.Select(Settings.BillNumber).ToHashSet();
-        var current=index.Current.ToHashSet();
-        string? only=query.Bill==null?null:Settings.BillNumber(query.Bill);
-        ArchiveSearchCache? cache=null;
-        var matcher=new TermMatcher(settings.Whitelist);
-        bool narrow=only!=null || query.WatchOnly || query.Mode=="prefiled" && current.Count<50;
-
-        int count=0,matched=0,errors=0;
-        foreach(var entry in index.Entries.AsEnumerable().Reverse())
+        if (!File.Exists(IndexPath))
         {
-            ct.ThrowIfCancellationRequested();
-            var doc=entry.Doc;
-            if(doc.Biennium!=query.Biennium) continue;
-            string num=Settings.BillNumber(doc.BillId);
-            if(blocked.Contains(num) || query.WatchOnly && !watch.Contains(num) || only!=null && only!=num) continue;
-            if(query.Mode=="prefiled" && !current.Contains(new(doc.Biennium,num))) continue;
-            string title="",readError="";
-            List<Hit> hits=[];
-            try
-            {
-                if(narrow)
-                {
-                    string body=await texts.ReadAsync(doc,ct);
-                    title=Reviewer.Title(body, doc);
-                    hits=matcher.Find(body);
-                }
-                else
-                {
-                    cache??=await ArchiveSearchCache.Open(Root,query.Biennium,settings.Whitelist,ct);
-                    (title,hits)=await cache.Inspect(texts,doc,ct);
-                }
-            }
-            catch(Exception e) when (!ct.IsCancellationRequested){readError=e.Message;}
-            if(readError.Length!=0){errors++;yield return new("warning",$"{doc.BillId} {doc.Revision}: {readError}");continue;}
-            count++;
-            if(count%250==0)yield return new("progress",$"{count} archived versions searched, {matched} matched.");
-
-            if(!query.Browse && !watch.Contains(num) && settings.Whitelist.Length!=0 && hits.Count==0) continue;
-            matched++;
-            yield return new("match",doc.BillId,new(doc,title,hits,[]));
+            yield return new("warning","No local snapshot yet. Sync all bills for the selected biennium first.");
+            yield break;
         }
-        if(cache!=null) await cache.Flush(ct);
-        yield return new("done",$"{count} archived versions searched, {matched} matched, {errors} retrieval issues. Last sync {index.Synced:u}");
+        using var db = new SqliteArchive(Root,query.Biennium);
+        await foreach (var update in db.Refresh(texts,ReadIndex,ct)) yield return update;
+        foreach (var update in db.Search(query,settings,ct)) yield return update;
     }
 }

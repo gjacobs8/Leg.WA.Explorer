@@ -202,13 +202,35 @@ public partial class MainWindow : Window
         SyncButton.Content=syncing ? $"Syncing {target}…" : $"Sync {target}";
     }
 
+    // SQLite queries and archive parsing can run synchronously between progress events.
+    private static async IAsyncEnumerable<Update> ReadInBackground(IAsyncEnumerable<Update> source,
+        [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
+    {
+        var channel = System.Threading.Channels.Channel.CreateBounded<Update>(128);
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var producer = Task.Run(async () =>
+        {
+            try
+            {
+                await foreach (var item in source.WithCancellation(stop.Token))
+                    await channel.Writer.WriteAsync(item,stop.Token);
+                channel.Writer.TryComplete();
+            }
+            catch (Exception ex) { channel.Writer.TryComplete(ex); }
+        });
+        try
+        {
+            await foreach (var update in channel.Reader.ReadAllAsync(ct)) yield return update;
+        }
+        finally { stop.Cancel(); await producer; }
+    }
     private async void Sync(object sender,RoutedEventArgs e)=>await Work(async ct=>{
         var updates=Scope.SelectedIndex==0 ? reviewer.Archive.SyncAsync(ct)
             : reviewer.Archive.SyncAllAsync((string)Biennium.SelectedItem,ct);
         Log.Clear();
         UpdateSyncLabel(true);
         Status.Text=SyncButton.Content.ToString();
-        try { await foreach(var update in updates) Show(update); }
+        try { await foreach(var update in ReadInBackground(updates,ct)) Show(update); }
         finally { UpdateSyncLabel(); }
     });
     private async void SearchClick(object sender,RoutedEventArgs e)=>await Work(async ct=>{
@@ -218,7 +240,7 @@ public partial class MainWindow : Window
             mode=="hearings"?int.Parse(Days.Text):14,string.IsNullOrWhiteSpace(Bill.Text)?null:Bill.Text.Trim(),Browse.IsChecked==true,WatchOnly.IsChecked==true);
         rows.Clear();resultSet=lists!.ActiveSet;Log.Clear();Status.Text="Searching…";
         var refresh=Stopwatch.StartNew();
-        await foreach(var u in reviewer.RunAsync(query,profile,ct))
+        await foreach(var u in ReadInBackground(reviewer.RunAsync(query,profile,ct),ct))
         {
             Show(u);
             if(u.Result is {} row && !settings!.Blacklist.Contains(Settings.BillNumber(row.Document.BillId)))

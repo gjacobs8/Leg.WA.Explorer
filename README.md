@@ -37,7 +37,7 @@ Run these from the extracted folder. In PowerShell prefix the launcher with .\ a
 .\WALeg.cmd ui --settings ".\my-settings.json"
 ```
 
-On macOS or Linux substitute `dotnet run/WALeg.dll` for the Windows launcher. `help` lists all options. In Visual Studio open **WALeg.sln**, select **App** as the startup project, and run. Source builds use **App/settings.json**. The ready-to-run build uses **run/settings.json**. An explicit settings path is relative to your working directory.
+On macOS or Linux substitute `dotnet run/cli/WALeg.dll` for the Windows launcher. `help` lists all options. In Visual Studio open **WALeg.sln**, select **App** as the startup project, and run. Source builds use **App/settings.json**. The ready-to-run build uses **run/settings.json**. An explicit settings path is relative to your working directory.
 
 ## Search behavior
 
@@ -50,7 +50,7 @@ On macOS or Linux substitute `dotnet run/WALeg.dll` for the Windows launcher. `h
 
 ## Search speed
 
-Use **Full archive (local)** after syncing a biennium to search without contacting the Legislature. Broad searches save titles and exact match excerpts (including the absence of a match) per search term and text-file version under **Bills/search-cache-v1**. Changing watch and ignore lists reuses those results. A newly added term needs an initial scan; a new bill revision only needs indexing for that revision. The cache is optional and can be rebuilt from the archive. Narrow local searches read the selected bills directly.
+**Full archive (local)** is the default desktop search scope. Select the biennium you downloaded and click **Search bills**. The first search after upgrading imports existing revisions into **Bills/search-sqlite/<biennium>.sqlite3** on your machine. Progress appears during import. Future syncs index new revisions automatically. SQLite FTS5 finds candidates for new words and phrases, and WALeg verifies exact matches and builds excerpts from the indexed text. Terms with punctuation or non-ASCII characters use the same exact matcher over stored text. To browse all eligible revisions, check **Include bills without a search term match**. The original revision folders remain available for full text and export.
 
 **All bills (online)** still asks the Legislature for its current catalog. For documents with a matching official URL and modification timestamp it reuses the synced copy. Broad online searches can also reuse saved match results for versioned text. Downloading previously unseen bills still depends on the Legislature’s response time.
 

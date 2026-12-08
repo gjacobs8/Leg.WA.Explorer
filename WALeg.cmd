@@ -1,3 +1,3 @@
 @echo off
-dotnet "%~dp0run\WALeg.dll" %*
+dotnet "%~dp0run\cli\WALeg.dll" %*
 exit /b %errorlevel%
