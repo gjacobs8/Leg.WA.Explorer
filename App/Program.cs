@@ -13,16 +13,14 @@ internal static class Program
         WALeg ui [--settings FILE]
         WALeg all [--biennium 2025-26] [--bill 1386] [--settings FILE] [--browse] [--json]
         WALeg sync-all [--biennium 2025-26] [--json]
-        WALeg sync-prefiled [--json]
         WALeg archive [--biennium 2025-26] [--bill 1386] [--browse] [--settings FILE] [--json]
-        WALeg prefiled [--biennium 2025-26] [--bill 1386] [--settings FILE] [--browse] [--json]
         WALeg hearings [--biennium 2025-26] [--from YYYY-MM-DD] [--days 14] [--bill 1386] [--settings FILE] [--browse] [--json]
         WALeg score --bill 1386 --version 1386 [--biennium 2025-26] [--prompt TEXT] [--settings FILE]
         Add --revision ID to score an exact archived copy offline before sending it to OpenAI.
         --version is the document name printed for each match. score sends that version to OpenAI.
         --html DIRECTORY exports matching bills to a linked HTML index and individual bill pages.
         --set NAME selects a named list set. --watch-only limits a search to watched bill numbers.
-        --browse includes all eligible documents regardless of terms. Ignored numbers are always excluded.
+        --browse includes all eligible documents regardless of terms. Use --include-ignored to review ignored bills and notes.
         --json writes one JSON event per line. Exit 2 means incomplete retrieval or failure.
         """;
 
@@ -35,10 +33,10 @@ internal static class Program
             string cmd = args.FirstOrDefault() ?? "ui";
             if (cmd is "help" or "--help" or "-h") { Console.WriteLine(Help); return 0; }
             string options = cmd switch {
-                "sync-all" => "biennium json", "sync-prefiled" => "json", "ui" => "settings", "archive" or "prefiled" => "settings biennium bill browse json", "hearings" => "settings biennium bill from days browse json",
+                "sync-all" => "biennium json", "ui" => "settings", "archive" => "settings biennium bill browse json", "hearings" => "settings biennium bill from days browse json",
                 "all" => "settings biennium bill browse json", "score" => "settings biennium bill version prompt revision",
                 _ => throw new ArgumentException(Help) };
-            if(cmd is "all" or "archive" or "prefiled" or "hearings") options+=" set watch-only html";
+            if(cmd is "all" or "archive" or "hearings") options+=" set watch-only include-ignored html";
             if(cmd=="score") options+=" set";
             var opt = new Dictionary<string,string>();
             for (int i=1; i<args.Length; i++)
@@ -46,7 +44,7 @@ internal static class Program
                 string key = args[i].StartsWith("--") ? args[i][2..] : "";
                 if (!options.Split(' ').Contains(key)) throw new ArgumentException($"Unknown option {args[i]} for {cmd}.");
                 string val = "true";
-                if (key is not ("browse" or "json" or "watch-only"))
+                if (key is not ("browse" or "json" or "watch-only" or "include-ignored"))
                 {
                     if (++i >= args.Length || args[i].StartsWith("--")) throw new ArgumentException($"Missing --{key} value.");
                     val = args[i];
@@ -60,11 +58,10 @@ internal static class Program
             using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(3) };
             var texts = new BillText(http,Path.Combine(DataDir,"text"));
             var reviewer = new Reviewer(new LegislatureClient(http),texts);
-            if(cmd is "sync-prefiled" or "sync-all")
+            if(cmd=="sync-all")
             {
                 bool partial=false;
-                var sync=cmd=="sync-prefiled" ? reviewer.Archive.SyncAsync(stop.Token)
-                    : reviewer.Archive.SyncAllAsync(opt.GetValueOrDefault("biennium",Settings.Biennia(DateOnly.FromDateTime(Settings.PacificNow))[0]),stop.Token);
+                var sync=reviewer.Archive.SyncAllAsync(opt.GetValueOrDefault("biennium",Settings.Biennia(DateOnly.FromDateTime(Settings.PacificNow))[0]),stop.Token);
                 await foreach(var update in sync)
                 {
                     partial |= update.Kind=="warning";
@@ -80,7 +77,7 @@ internal static class Program
             DateOnly today = DateOnly.FromDateTime(Settings.PacificNow);
             var query = new Search(cmd == "score" ? (opt.ContainsKey("revision") ? "archive" : "all") : cmd,opt.GetValueOrDefault("biennium",Settings.Biennia(today)[0]),
                 opt.TryGetValue("from",out var date) ? DateOnly.ParseExact(date,"yyyy-MM-dd") : today,
-                opt.TryGetValue("days",out var days) ? int.Parse(days) : 14,opt.GetValueOrDefault("bill"),cmd=="score" || opt.ContainsKey("browse"),opt.ContainsKey("watch-only"));
+                opt.TryGetValue("days",out var days) ? int.Parse(days) : 14,opt.GetValueOrDefault("bill"),cmd=="score" || opt.ContainsKey("browse"),opt.ContainsKey("watch-only"),opt.GetValueOrDefault("revision"),opt.ContainsKey("include-ignored"),opt.GetValueOrDefault("version"));
             if (cmd=="score" && (query.Bill == null || !opt.ContainsKey("version"))) throw new ArgumentException("score requires --bill and --version.");
             List<Result>? export=opt.ContainsKey("html") ? [] : null;
             bool incomplete = false;
@@ -101,6 +98,7 @@ internal static class Program
                 if (opt.ContainsKey("json")) Console.WriteLine(JsonSerializer.Serialize(u,Wire));
                 else if (u.Result is {} r)
                 {
+                    if(r.Note.Length>0) Console.WriteLine($"Note: {r.Note}");
                     Console.WriteLine($"{r.Document.BillId} | {r.Document.Biennium} | {r.Document.Version} | version {r.Document.Name}\n{r.Document.Url}");
                     if (r.Document.Revision!=null) Console.WriteLine($"  Revision: {r.Document.Revision}");
                     if (r.Title.Length > 0) Console.WriteLine(r.Title);

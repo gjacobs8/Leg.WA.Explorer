@@ -141,11 +141,17 @@ internal sealed class SqliteArchive : IDisposable
         bool indexed = terms.Length is >0 and <=128 && terms.All(t => Regex.IsMatch(t, @"^[A-Za-z0-9]+(?: [A-Za-z0-9]+)*$"));
         string candidates = indexed ? "SELECT rowid FROM words WHERE words MATCH $terms" : "SELECT id FROM versions";
         using var cmd = Command($"""
-            WITH candidates AS ({candidates})
+            WITH candidates AS ({candidates}), ranked AS (
+              SELECT id,row_number() OVER (PARTITION BY number ORDER BY
+                coalesce(nullif(json_extract(document,'$.Created'),''),json_extract(document,'$.Modified')) DESC,
+                (json_extract(document,'$.Name') LIKE '%.PL') DESC,json_extract(document,'$.Modified') DESC,
+                json_extract(document,'$.Name') DESC,revision DESC) AS position
+              FROM versions WHERE ($only IS NULL OR number=$only) AND ($revision IS NULL OR revision=$revision))
+
             SELECT document,title,CASE WHEN $hasTerms AND id IN candidates THEN body END
             FROM versions
-            WHERE ($only IS NULL OR number=$only)
-              AND number NOT IN (SELECT value FROM json_each($ignored))
+            WHERE id IN (SELECT id FROM ranked WHERE position=1)
+              AND ($includeIgnored OR number NOT IN (SELECT value FROM json_each($ignored)))
               AND (NOT $watchOnly OR number IN (SELECT value FROM json_each($watched)))
               AND (NOT $prefiled OR number IN prefiled)
               AND ($browse OR NOT $hasTerms OR id IN candidates OR number IN (SELECT value FROM json_each($watched)))
@@ -153,6 +159,8 @@ internal sealed class SqliteArchive : IDisposable
             """);
         if (indexed) cmd.Parameters.AddWithValue("$terms",string.Join(" OR ",terms.Select(t=>"\""+t.ToLowerInvariant()+"\"")));
         cmd.Parameters.AddWithValue("$only", query.Bill==null ? DBNull.Value : Settings.BillNumber(query.Bill));
+        cmd.Parameters.AddWithValue("$includeIgnored",query.IncludeIgnored);
+        cmd.Parameters.AddWithValue("$revision",(object?)query.ExactRevision??DBNull.Value);
         cmd.Parameters.AddWithValue("$ignored",JsonSerializer.Serialize(profile.Blacklist.Select(Settings.BillNumber)));
         var watched = profile.WatchList.Select(Settings.BillNumber).ToHashSet();
         cmd.Parameters.AddWithValue("$watched",JsonSerializer.Serialize(watched));
@@ -169,7 +177,7 @@ internal sealed class SqliteArchive : IDisposable
             List<Hit> hits=reader.IsDBNull(2) ? [] : matcher.Find(reader.GetString(2));
             if(!query.Browse && terms.Length!=0 && hits.Count==0 && !watched.Contains(Settings.BillNumber(doc.BillId))) continue;
             count++;
-            yield return new("match",doc.BillId,new(doc,reader.GetString(1),hits,[]));
+            yield return new("match",doc.BillId,new(doc,reader.GetString(1),hits,[],profile.Notes.GetValueOrDefault(Settings.BillNumber(doc.BillId),"")));
         }
         reader.Close();
         using var total=Command("SELECT COUNT(*) FROM versions");

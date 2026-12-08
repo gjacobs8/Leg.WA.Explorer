@@ -41,6 +41,12 @@ public sealed class BillText(HttpClient http, string cache, string? archiveRoot 
         return new FileInfo(Path.Combine(cache,key+".txt"));
     }
 
+    public Task<string> ReadHtmlAsync(Document doc,CancellationToken ct)
+    {
+        if(doc.Revision==null) return http.GetStringAsync(OfficialUri(doc.Url),ct);
+        return File.ReadAllTextAsync(Path.Combine(ArchivedTextFile(doc).DirectoryName!,"bill.html"),ct);
+    }
+
     public async Task<string> ReadAsync(Document doc, CancellationToken ct)
     {
         if(doc.Revision!=null)

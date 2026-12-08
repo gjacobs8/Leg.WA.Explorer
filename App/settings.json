@@ -11,7 +11,8 @@
         "local government"
       ],
       "ignoreList": [],
-      "watchList": []
+      "watchList": [],
+      "prompt": "Rate how much attention this bill warrants for a Washington city councilmember. Consider local costs, unfunded mandates, taxes, fees, permitting delays and effects on municipal authority. Explain who is affected, distinguish added or removed language, and identify uncertainty. Use 0 for minimal concern and 100 for highest concern."
     },
     {
       "name": "Local Government",
@@ -22,7 +23,8 @@
         "counties"
       ],
       "ignoreList": [],
-      "watchList": []
+      "watchList": [],
+      "prompt": "Rate how much attention this bill warrants for a Washington city councilmember. Consider local costs, unfunded mandates, taxes, fees, permitting delays and effects on municipal authority. Explain who is affected, distinguish added or removed language, and identify uncertainty. Use 0 for minimal concern and 100 for highest concern."
     },
     {
       "name": "Parental Rights",
@@ -32,7 +34,8 @@
         "parental notification"
       ],
       "ignoreList": [],
-      "watchList": []
+      "watchList": [],
+      "prompt": "Rate how much attention this bill warrants for a Washington city councilmember. Consider local costs, unfunded mandates, taxes, fees, permitting delays and effects on municipal authority. Explain who is affected, distinguish added or removed language, and identify uncertainty. Use 0 for minimal concern and 100 for highest concern."
     },
     {
       "name": "Taxes",
@@ -43,9 +46,50 @@
         "levy"
       ],
       "ignoreList": [],
-      "watchList": []
+      "watchList": [],
+      "prompt": "Rate how much attention this bill warrants for a Washington city councilmember. Consider local costs, unfunded mandates, taxes, fees, permitting delays and effects on municipal authority. Explain who is affected, distinguish added or removed language, and identify uncertainty. Use 0 for minimal concern and 100 for highest concern."
+    },
+    {
+      "name": "Gender",
+      "searchTerms": [
+        "gender",
+        "gender identity",
+        "gender expression",
+        "biological sex",
+        "transgender"
+      ],
+      "ignoreList": [],
+      "watchList": [],
+      "prompt": "Rate how much attention this bill warrants for a Washington city councilmember. Consider local costs, unfunded mandates, taxes, fees, permitting delays and effects on municipal authority. Explain who is affected, distinguish added or removed language, and identify uncertainty. Use 0 for minimal concern and 100 for highest concern."
+    },
+    {
+      "name": "Sheriff",
+      "searchTerms": [
+        "sheriff",
+        "sheriffs",
+        "deputy sheriff",
+        "county law enforcement"
+      ],
+      "ignoreList": [],
+      "watchList": [],
+      "prompt": "Rate how much attention this bill warrants for a Washington city councilmember. Consider local costs, unfunded mandates, taxes, fees, permitting delays and effects on municipal authority. Explain who is affected, distinguish added or removed language, and identify uncertainty. Use 0 for minimal concern and 100 for highest concern."
+    },
+    {
+      "name": "Firearms / 2A",
+      "searchTerms": [
+        "firearm",
+        "firearms",
+        "ammunition",
+        "concealed pistol license",
+        "right to bear arms",
+        "second amendment"
+      ],
+      "ignoreList": [],
+      "watchList": [],
+      "prompt": "Rate how much attention this bill warrants for a Washington city councilmember. Consider local costs, unfunded mandates, taxes, fees, permitting delays and effects on municipal authority. Explain who is affected, distinguish added or removed language, and identify uncertainty. Use 0 for minimal concern and 100 for highest concern."
     }
   ],
   "prompt": "Rate how much attention this bill warrants for a Washington city councilmember. Consider local costs, unfunded mandates, taxes, fees, permitting delays and effects on municipal authority. Explain who is affected, distinguish added or removed language, and identify uncertainty. Use 0 for minimal concern and 100 for highest concern.",
-  "model": "gpt-4.1-mini"
+  "model": "gpt-4.1-mini",
+  "schemaVersion": 2
 }

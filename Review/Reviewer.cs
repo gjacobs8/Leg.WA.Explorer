@@ -6,10 +6,18 @@ using Washington.Legislature;
 
 namespace WALeg.Review;
 
-public sealed record Search(string Mode, string Biennium, DateOnly From, int Days = 14, string? Bill = null, bool Browse = false, bool WatchOnly = false);
+public sealed record Search(string Mode, string Biennium, DateOnly From, int Days = 14, string? Bill = null, bool Browse = false, bool WatchOnly = false, string? ExactRevision = null, bool IncludeIgnored = false, string? ExactName = null);
 public sealed record Hearing(string TimePacific, string Committee, string Room, string AgendaNote, string AgendaBillId);
-public sealed record Document(string Biennium, string BillId, string Name, string Version, string Url, string Modified, string? Revision = null);
-public sealed record Result(Document Document, string Title, List<Hit> Hits, IReadOnlyList<Hearing> Hearings);
+public sealed record Document(string Biennium, string BillId, string Name, string Version, string Url, string Modified, string? Revision = null, string? Created = null)
+{
+    public string VersionLabel => string.IsNullOrWhiteSpace(Version) ? Name : $"{Version} ({Name})";
+    internal static IOrderedEnumerable<Document> LatestFirst(IEnumerable<Document> docs) => docs
+        .OrderByDescending(d=>d.Created is {Length:>0} ? d.Created : d.Modified,StringComparer.Ordinal)
+        .ThenByDescending(d=>d.Name.EndsWith(".PL",StringComparison.OrdinalIgnoreCase))
+        .ThenByDescending(d=>d.Modified,StringComparer.Ordinal).ThenByDescending(d=>d.Name,StringComparer.Ordinal)
+        .ThenByDescending(d=>d.Revision,StringComparer.Ordinal);
+}
+public sealed record Result(Document Document, string Title, List<Hit> Hits, IReadOnlyList<Hearing> Hearings, string Note="");
 public sealed record Update(string Kind, string Message, Result? Result = null);
 
 public sealed class Reviewer(LegislatureClient api, BillText texts)
@@ -36,10 +44,10 @@ public sealed class Reviewer(LegislatureClient api, BillText texts)
         var watch=settings.WatchList.ToHashSet();
         var exclude = settings.Blacklist.Select(Settings.BillNumber).ToHashSet();
         string? only = q.Bill is null ? null : Settings.BillNumber(q.Bill);
-        if (only != null && exclude.Contains(only)) { yield return new("done", "Bill excluded by your ignore list."); yield break; }
+        if (!q.IncludeIgnored && only != null && exclude.Contains(only)) { yield return new("done", "Bill excluded by your ignore list."); yield break; }
         var matcher = new TermMatcher(settings.Whitelist);
         var selected = new Dictionary<(string Biennium, string Number), List<Hearing>>();
-        bool Wanted(string num) => !exclude.Contains(num) && (!q.WatchOnly || watch.Contains(num)) && (only == null || only == num);
+        bool Wanted(string num) => (q.IncludeIgnored || !exclude.Contains(num)) && (!q.WatchOnly || watch.Contains(num)) && (only == null || only == num);
         int errors = 0;
         if (q.Mode == "hearings")
         {
@@ -104,11 +112,12 @@ public sealed class Reviewer(LegislatureClient api, BillText texts)
                         .Where(h => AvailableForHearing(row,h)).ToList();
             }
             var documents = docs.Rows.Select(row => new Document(group.Biennium, Field(row,"BillId"),
-                    Field(row,"Name"), Field(row,"ShortFriendlyName"), Field(row,"HtmUrl"), Field(row,"HtmLastModifiedDate")))
+                    Field(row,"Name"), Field(row,"ShortFriendlyName"), Field(row,"HtmUrl"), Field(row,"HtmLastModifiedDate"),Created:Field(row,"HtmCreateDate")))
                 .Where(d => System.Text.RegularExpressions.Regex.IsMatch(d.BillId, @"\d{4}$"))
                 .Where(d => q.Mode != "hearings" || agendas[d.Name].Count > 0)
                 .Where(d => Wanted(d.BillId[^4..]) && (group.Number == null || group.Number == d.BillId[^4..]))
-                .DistinctBy(d => (d.Name, d.BillId, d.Url)).ToArray();
+                .Where(d=>q.ExactName==null || d.Name==q.ExactName)
+                .GroupBy(d=>Settings.BillNumber(d.BillId)).Select(g=>Document.LatestFirst(g).First()).ToArray();
             if (group.Number != null && documents.Length == 0)
             {
                 errors++;
@@ -134,7 +143,7 @@ public sealed class Reviewer(LegislatureClient api, BillText texts)
                     {
                         matches++;
                         var hearings = agendas.GetValueOrDefault(doc.Name) ?? [];
-                        yield return new("match", doc.BillId, new(doc,outcome.Title,outcome.Hits,hearings));
+                        yield return new("match", doc.BillId, new(doc,outcome.Title,outcome.Hits,hearings,settings.Notes.GetValueOrDefault(doc.BillId[^4..],"")));
                     }
                     if (scanned % 20 == 0) yield return new("progress", $"{scanned} versions searched, {matches} matched.");
                 }

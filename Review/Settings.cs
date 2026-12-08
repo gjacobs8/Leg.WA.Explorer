@@ -11,6 +11,7 @@ public sealed record Settings(string[] Whitelist, string[] Blacklist, string Pro
         WriteIndented = true, UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow
     };
 
+    public Dictionary<string,string> Notes {get;init;}=new();
     public string[] WatchList {get;init;}=[];
     public static Settings Parse(string input)=>ListSettings.Parse(input).For();
 

@@ -6,6 +6,8 @@ namespace WALeg.Review;
 
 public sealed record ListSet(string Name,string[] SearchTerms,string[] IgnoreList,string[] WatchList)
 {
+    public string? Prompt { get; init; }
+    public Dictionary<string,string> Notes { get; init; } = new();
     public ListSet Normalize()
     {
         if(string.IsNullOrWhiteSpace(Name) || SearchTerms==null || IgnoreList==null || WatchList==null)
@@ -15,26 +17,29 @@ public sealed record ListSet(string Name,string[] SearchTerms,string[] IgnoreLis
         var ignore=IgnoreList.Select(Settings.BillNumber).Distinct().ToArray();
         var watch=WatchList.Select(Settings.BillNumber).Distinct().ToArray();
         if(ignore.Intersect(watch).Any()) throw new ArgumentException("A bill can appear on only one of the watch and ignore lists in a set.");
-        return new(Name.Trim(),terms,ignore,watch);
+        return this with { Name=Name.Trim(),SearchTerms=terms,IgnoreList=ignore,WatchList=watch,Notes=Notes.Where(p=>ignore.Contains(p.Key)||watch.Contains(p.Key)).ToDictionary() };
     }
 
-    public ListSet Classify(string billId,bool watch)
+    public ListSet Classify(string billId,bool watch,string? note=null)
     {
         string n=Settings.BillNumber(billId);
         var ignored=IgnoreList.Where(x=>x!=n);
         var watched=WatchList.Where(x=>x!=n);
-        return this with{IgnoreList=(watch?ignored:ignored.Append(n)).ToArray(),WatchList=(watch?watched.Append(n):watched).ToArray()};
+        var notes=new Dictionary<string,string>(Notes);
+        if(note!=null) notes[n]=note.Trim();
+        return this with{Notes=notes,IgnoreList=(watch?ignored:ignored.Append(n)).ToArray(),WatchList=(watch?watched.Append(n):watched).ToArray()};
     }
 }
 
 public sealed record ListSettings(string ActiveSet,ListSet[] ListSets,string Prompt,string Model)
 {
+    public int SchemaVersion { get; init; }
     public ListSet Find(string name)=>ListSets.FirstOrDefault(s=>s.Name.Equals(name,StringComparison.OrdinalIgnoreCase))
         ?? throw new ArgumentException($"Unknown list set '{name}'.");
     public Settings For(string? name=null)
     {
         var set=Find(name??ActiveSet);
-        return new(set.SearchTerms,set.IgnoreList,Prompt,Model){WatchList=set.WatchList};
+        return new(set.SearchTerms,set.IgnoreList,set.Prompt??Prompt,Model){WatchList=set.WatchList,Notes=set.Notes};
     }
     public ListSettings WithSet(string? previous,ListSet value)
     {
@@ -61,6 +66,13 @@ public sealed record ListSettings(string ActiveSet,ListSet[] ListSets,string Pro
         }
         if(book.ListSets is not {Length:>0} || string.IsNullOrWhiteSpace(book.Model) || string.IsNullOrWhiteSpace(book.Prompt))
             throw new ArgumentException("Settings require a list set, prompt and model.");
+        if(book.SchemaVersion<2)
+        {
+            ListSet[] starters=[new("Gender",["gender", "gender identity", "gender expression", "biological sex", "transgender"],[],[]),
+                new("Sheriff",["sheriff", "sheriffs", "deputy sheriff", "county law enforcement"],[],[]),
+                new("Firearms / 2A",["firearm", "firearms", "ammunition", "concealed pistol license", "right to bear arms", "second amendment"],[],[])];
+            book=book with { SchemaVersion=2, ListSets=book.ListSets.Concat(starters.Where(s=>!book.ListSets.Any(old=>old.Name.Equals(s.Name,StringComparison.OrdinalIgnoreCase)))).ToArray() };
+        }
         var normalized=book.ListSets.Select(s=>s.Normalize()).ToArray();
         if(normalized.Select(s=>s.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count()!=normalized.Length)
             throw new ArgumentException("List set names must be unique.");

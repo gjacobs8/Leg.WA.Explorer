@@ -39,6 +39,7 @@ public static class BillHtmlExport
                 {
                     var d=r.Document;
                     body.Append($"<article><h2>{E(d.Version)} · {E(d.Name)}</h2><p>{E(r.Title)}</p>");
+                    if(r.Note.Length>0) body.Append($"<p>Note: {E(r.Note)}</p>");
                     if(d.Revision!=null) body.Append($"<p>Archived revision {E(d.Revision)}</p>");
                     body.Append(Link(BillText.OfficialUri(d.Url).AbsoluteUri,"Official text for this version"));
                     foreach(var h in r.Hearings)body.Append($"<p>{E(h.TimePacific)} PT · {E(h.Committee)} · {E(h.Room)}<br>{E(h.AgendaNote)}</p>");

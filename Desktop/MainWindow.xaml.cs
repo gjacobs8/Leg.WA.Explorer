@@ -17,7 +17,7 @@ public partial class MainWindow : Window
     private readonly BillText texts;
     private readonly Reviewer reviewer;
     private readonly ObservableCollection<Result> rows=[];
-    private const string ProfilePrompt = "Settings profile default";
+    private const string ProfilePrompt = "Search set prompt";
     private readonly PromptStore promptStore;
     private SortedDictionary<string,string> savedPrompts = new(StringComparer.OrdinalIgnoreCase);
     private CancellationTokenSource? preview;
@@ -29,7 +29,7 @@ public partial class MainWindow : Window
     private string resultSet="";
     private CancellationTokenSource? active;
     private Report? report;
-    private readonly string[] modes=["prefiled","archive","hearings","all"];
+    private readonly string[] modes=["archive","hearings","all"];
 
     public MainWindow()
     {
@@ -43,7 +43,20 @@ public partial class MainWindow : Window
         Biennium.ItemsSource=Settings.Biennia(DateOnly.FromDateTime(Settings.PacificNow));
         Biennium.SelectedIndex=0;
         Load(Path.Combine(AppContext.BaseDirectory,"settings.json"));
+        ContentRendered+=StartReview;
         Closed+=(_,_)=>{preview?.Cancel();active?.Cancel();http.Dispose();};
+    }
+    private async void StartReview(object? sender,EventArgs args)
+    {
+        ContentRendered-=StartReview;
+        if(lists==null)return;
+        var latest=int.Parse(((string)Biennium.SelectedItem)[..4]);
+        var years=new ComboBox{ItemsSource=Enumerable.Range(1991,latest-1991+2).Reverse(),SelectedItem=Math.Max(latest,Settings.PacificNow.Year)};
+        var sets=new ComboBox{ItemsSource=Sets.ItemsSource,SelectedItem=Sets.SelectedItem};
+        var sync=new CheckBox{Content="Get latest bills before starting?"};
+        if(!ReviewDialogs.Ask(this,"Start bill review",("Legislative year (searches its two-year biennium)",years),("Search set",sets),("",sync))){Close();return;}
+        Biennium.SelectedItem=Settings.Biennium((int)years.SelectedItem); Sets.SelectedItem=sets.SelectedItem;
+        await Work(async ct=>{if(sync.IsChecked==true)await SyncSelected(ct);ct.ThrowIfCancellationRequested();await SearchSelected(ct);});
     }
     private void Load(string path)
     {
@@ -64,7 +77,7 @@ public partial class MainWindow : Window
         updatingSets=true;
         try{Sets.ItemsSource=book.ListSets.Select(s=>s.Name).ToArray();Sets.SelectedItem=book.ActiveSet;}
         finally{updatingSets=false;}
-        if(clearResults){rows.Clear();resultSet=book.ActiveSet;}
+        if(clearResults){rows.Clear();resultSet=book.ActiveSet;RefreshPrompts(ProfilePrompt); Prompt.Text=settings.Prompt;}
     }
 
     private bool SaveLists(ListSettings book,bool clearResults)
@@ -108,6 +121,9 @@ public partial class MainWindow : Window
         watch.Click+=WatchBill;
         menu.Items.Add(ignore);
         menu.Items.Add(watch);
+        var changes=new MenuItem{Header="View changes…"};
+        changes.Click+=async (_,_)=>{if(e.Row.Item is Result item)await ViewChanges(item);};
+        menu.Items.Add(changes);
         e.Row.ContextMenu=menu;
     }
     private void IgnoreBill(object sender,RoutedEventArgs e)=>Classify(sender,false);
@@ -118,8 +134,12 @@ public partial class MainWindow : Window
             menu.PlacementTarget is not DataGridRow {Item:Result row})return;
         var set=lists.Find(lists.ActiveSet);
         string num=Settings.BillNumber(row.Document.BillId);
-        if(!SaveLists(lists.WithSet(set.Name,set.Classify(num,watch)),false))return;
-        if(!watch)foreach(var r in rows.Where(r=>Settings.BillNumber(r.Document.BillId)==num).ToArray())rows.Remove(r);
+        var note=new TextBox{Text=set.Notes.GetValueOrDefault(num,"")};
+        if(!ReviewDialogs.Ask(this,watch?"Add to watch list":"Add to ignore list",($"Note for {row.Document.BillId} (e.g. Good or Bad)",note)))return;
+        if(!SaveLists(lists.WithSet(set.Name,set.Classify(num,watch,note.Text)),false))return;
+        foreach(var itemRow in rows.Where(r=>Settings.BillNumber(r.Document.BillId)==num).ToArray())
+            rows[rows.IndexOf(itemRow)]=itemRow with {Note=note.Text.Trim()};
+        if(!watch && IncludeIgnored.IsChecked!=true)foreach(var r in rows.Where(r=>Settings.BillNumber(r.Document.BillId)==num).ToArray())rows.Remove(r);
         Status.Text=$"{row.Document.BillId} added to the {(watch?"watch":"ignore")} list in {set.Name}.";
     }
     private async void ExportHtml(object sender,RoutedEventArgs e)
@@ -167,6 +187,9 @@ public partial class MainWindow : Window
             string name=PromptName.Text.Trim();
             if(name.Equals(ProfilePrompt,StringComparison.OrdinalIgnoreCase))
                 throw new ArgumentException("Choose a name for your saved copy of the profile prompt.");
+            if(lists==null)return;
+            var current=lists.Find(lists.ActiveSet);
+            if(!SaveLists(lists.WithSet(current.Name,current with{Prompt=Prompt.Text}),false))return;
             promptStore.Save(name,Prompt.Text);
             RefreshPrompts(name);
             Status.Text=$"Saved prompt: {name}";
@@ -183,7 +206,7 @@ public partial class MainWindow : Window
     {
         if(DatePanel==null || DaysPanel==null)return;
         UpdateSyncLabel();
-        DatePanel.Visibility=DaysPanel.Visibility=Scope.SelectedIndex==2?Visibility.Visible:Visibility.Collapsed;
+        DatePanel.Visibility=DaysPanel.Visibility=Scope.SelectedIndex==1?Visibility.Visible:Visibility.Collapsed;
     }
     private async Task Work(Func<CancellationToken,Task> action)
     {
@@ -198,7 +221,7 @@ public partial class MainWindow : Window
     private void Stop(object sender,RoutedEventArgs e)=>active?.Cancel();
     private void UpdateSyncLabel(bool syncing=false)
     {
-        string target=Scope.SelectedIndex==0 ? "prefiled bills" : $"all {Biennium.SelectedItem} bills";
+        string target=$"all {Biennium.SelectedItem} bills";
         SyncButton.Content=syncing ? $"Syncing {target}…" : $"Sync {target}";
     }
 
@@ -224,26 +247,29 @@ public partial class MainWindow : Window
         }
         finally { stop.Cancel(); await producer; }
     }
-    private async void Sync(object sender,RoutedEventArgs e)=>await Work(async ct=>{
-        var updates=Scope.SelectedIndex==0 ? reviewer.Archive.SyncAsync(ct)
-            : reviewer.Archive.SyncAllAsync((string)Biennium.SelectedItem,ct);
+    private async void Sync(object sender,RoutedEventArgs e)=>await Work(SyncSelected);
+    private async Task SyncSelected(CancellationToken ct)
+    {
+        var updates=reviewer.Archive.SyncAllAsync((string)Biennium.SelectedItem,ct);
         Log.Clear();
         UpdateSyncLabel(true);
         Status.Text=SyncButton.Content.ToString();
         try { await foreach(var update in ReadInBackground(updates,ct)) Show(update); }
         finally { UpdateSyncLabel(); }
-    });
-    private async void SearchClick(object sender,RoutedEventArgs e)=>await Work(async ct=>{
+    }
+    private async void SearchClick(object sender,RoutedEventArgs e)=>await Work(SearchSelected);
+    private async Task SearchSelected(CancellationToken ct)
+    {
         var profile=settings??throw new InvalidOperationException("Select a valid settings file.");
         string mode=modes[Scope.SelectedIndex];
         var query=new Search(mode,(string)Biennium.SelectedItem,DateOnly.FromDateTime(FromDate.SelectedDate??Settings.PacificNow),
-            mode=="hearings"?int.Parse(Days.Text):14,string.IsNullOrWhiteSpace(Bill.Text)?null:Bill.Text.Trim(),Browse.IsChecked==true,WatchOnly.IsChecked==true);
+            mode=="hearings"?int.Parse(Days.Text):14,string.IsNullOrWhiteSpace(Bill.Text)?null:Bill.Text.Trim(),Browse.IsChecked==true,WatchOnly.IsChecked==true,IncludeIgnored:IncludeIgnored.IsChecked==true);
         rows.Clear();resultSet=lists!.ActiveSet;Log.Clear();Status.Text="Searching…";
         var refresh=Stopwatch.StartNew();
         await foreach(var u in ReadInBackground(reviewer.RunAsync(query,profile,ct),ct))
         {
             Show(u);
-            if(u.Result is {} row && !settings!.Blacklist.Contains(Settings.BillNumber(row.Document.BillId)))
+            if(u.Result is {} row && (query.IncludeIgnored || !settings!.Blacklist.Contains(Settings.BillNumber(row.Document.BillId))))
                 rows.Add(row);
             if(refresh.ElapsedMilliseconds>=60)
             {
@@ -251,7 +277,7 @@ public partial class MainWindow : Window
                 refresh.Restart();
             }
         }
-    });
+    }
     private void Show(Update u)
     {
         Status.Text=u.Message;
@@ -273,6 +299,7 @@ public partial class MainWindow : Window
     {
         preview?.Cancel();
         preview=null;
+        BillView.Visibility=Visibility.Collapsed;Details.Visibility=Visibility.Visible;
         Details.Clear();
         if(Results.SelectedItem is not Result r)return;
         if(FullText.IsChecked!=true)
@@ -287,14 +314,41 @@ public partial class MainWindow : Window
         Details.Text="Loading full text…";
         try
         {
-            string body=await texts.ReadAsync(r.Document,token.Token);
-            if(!token.IsCancellationRequested) Details.Text=body;
+            string source=await texts.ReadHtmlAsync(r.Document,token.Token);
+            string html=await Task.Run(()=>BillMarkup.BillHtml(source),token.Token);
+            if(!token.IsCancellationRequested)
+            {
+                BillView.NavigateToString(html);
+                BillView.Visibility=Visibility.Visible;Details.Visibility=Visibility.Collapsed;
+            }
         }
         catch(OperationCanceledException) when(token.IsCancellationRequested) { }
         catch(Exception ex){if(!token.IsCancellationRequested) Details.Text=ex.Message;}
         finally{if(ReferenceEquals(preview,token)) preview=null;}
     }
 
+    private async Task ViewChanges(Result row)
+    {
+        try
+        {
+            var doc=row.Document;
+            var previous=await reviewer.Archive.PreviousAsync(doc,CancellationToken.None);
+            string html;
+            if(previous==null)
+                html=await Task.Run(async()=>BillMarkup.BillHtml(await texts.ReadHtmlAsync(doc,CancellationToken.None)));
+            else
+            {
+                var oldText=await texts.ReadAsync(previous,CancellationToken.None);
+                var newText=await texts.ReadAsync(doc,CancellationToken.None);
+                html=await Task.Run(()=>BillMarkup.Changes(oldText,newText,previous.VersionLabel+" "+previous.Revision,doc.VersionLabel+" "+doc.Revision));
+            }
+            var browser=new WebBrowser();
+            var window=new Window{Title=doc.BillId+(previous==null?" — No earlier version • official bill markup":" — Changes since previous version"),
+                Width=900,Height=680,Owner=this,Content=browser,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+            window.Show();browser.NavigateToString(html);
+        }
+        catch(Exception ex){Status.Text=ex.Message;}
+    }
     private async void CopyBill(object sender,RoutedEventArgs e)
     {
         if(copying || Results.SelectedItem is not Result r)return;

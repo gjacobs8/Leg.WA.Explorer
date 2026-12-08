@@ -20,7 +20,7 @@ article h3{margin:0;font:600 22px Georgia,serif}article p{margin:6px 0 10px}a{co
 </style></head><body>
 <header><span class="brand">WALeg</span><a href="https://leg.wa.gov/" target="_blank" rel="noreferrer">Washington Legislature ↗</a></header>
 <main><h1>Bill review</h1><section class="panel" aria-label="Bill search">
-<nav aria-label="Search scope"><button data-mode="prefiled" aria-pressed="false">Prefiled (local)</button><button data-mode="archive" aria-pressed="true">Full archive</button><button data-mode="hearings" aria-pressed="false">Public hearings</button><button data-mode="all" aria-pressed="false">All bills</button></nav>
+<nav aria-label="Search scope"><button data-mode="archive" aria-pressed="true">Full archive</button><button data-mode="hearings" aria-pressed="false">Public hearings</button><button data-mode="all" aria-pressed="false">All bills</button></nav>
 <div class="row"><label>Biennium<select id="bien"></select></label><label id="fromField" hidden>From (Pacific)<input type="date" id="from"></label><label id="daysField" hidden>Days ahead<input id="days" type="number" value="14" min="1" max="90"></label><label>Bill number (optional)<input id="bill" size="18" placeholder="e.g. HB 1386"></label></div>
 <label>List set <select id="sets"></select></label> <button id="newSet">New set</button>
 <details><summary>Search settings &amp; scoring prompt</summary>
@@ -30,7 +30,7 @@ article h3{margin:0;font:600 22px Georgia,serif}article p{margin:6px 0 10px}a{co
 <div class="actions"><label class="file">Load settings <input type="file" accept=".json,application/json" id="load"></label><button id="save">Download settings</button><button id="reset">Restore startup settings</button></div>
 <p id="profileStatus" role="status"></p></details>
 <div class="opts"><label><input id="browse" type="checkbox"> Include bills without a search term match</label> <label><input id="watchOnly" type="checkbox"> Watched bills only</label></div>
-<div class="actions"><button class="primary" id="search" disabled>Search bills</button><button id="sync" disabled>Sync prefiled bills</button><button id="cancel" hidden>Stop</button></div></section>
+<div class="actions"><button class="primary" id="search" disabled>Search bills</button><button id="sync" disabled>Sync bills</button><button id="cancel" hidden>Stop</button></div></section>
 <div class="resultsHead"><h2>Results</h2><button id="export" disabled>Export HTML</button><span id="status" role="status">Choose a scope and search.</span></div><div id="warnings" role="alert"></div><div id="results"></div></main>
 <script>
 const el=id=>document.getElementById(id);
@@ -40,17 +40,17 @@ let book,exportRows=[],exportSet='';
 function active(){return book.listSets.find(s=>s.name===book.activeSet);}
 function profile(){
  Object.assign(active(),{searchTerms:parts('terms'),ignoreList:parts('blocked'),watchList:parts('watched')});
- book.prompt=el('prompt').value;book.model=el('model').value;return book;
+ active().prompt=el('prompt').value;book.model=el('model').value;return book;
 }
 function showSet(){
  const s=active();el('sets').replaceChildren(...book.listSets.map(v=>new Option(v.name,v.name)));
- el('sets').value=s.name;el('terms').value=s.searchTerms.join('\n');el('blocked').value=s.ignoreList.join('\n');el('watched').value=s.watchList.join('\n');
+ el('prompt').value=s.prompt??book.prompt;el('sets').value=s.name;el('terms').value=s.searchTerms.join('\n');el('blocked').value=s.ignoreList.join('\n');el('watched').value=s.watchList.join('\n');
 }
 function setProfile(s){
  const sets=s.listSets??[{name:'Default',searchTerms:s.searchTerms??s.whitelist,ignoreList:s.ignoreList??s.blacklist,watchList:s.watchList??[]}];
  if(!Array.isArray(sets)||!sets.length||!sets.every(v=>typeof v.name==='string'&&[v.searchTerms,v.ignoreList,v.watchList].every(Array.isArray))||typeof s.prompt!=='string'||typeof s.model!=='string')throw Error('Invalid list settings.');
  const name=s.activeSet??sets[0].name;if(!sets.some(v=>v.name===name))throw Error('Unknown active set.');
- book=structuredClone({activeSet:name,listSets:sets,prompt:s.prompt,model:s.model});
+ book=structuredClone({schemaVersion:s.schemaVersion??1,activeSet:name,listSets:sets,prompt:s.prompt,model:s.model});
  el('prompt').value=book.prompt;el('model').value=book.model;showSet();clearResults();
 }
 function clearResults(){exportRows=[];el('export').disabled=true;el('results').replaceChildren();}
@@ -78,7 +78,7 @@ function child(parent,tag,text){const n=document.createElement(tag);n.textConten
 function result(u){
  exportRows.push(u.result);el('export').disabled=false;
  const row=u.result,d=row.document,a=child(el('results'),'article','');
- child(a,'h3',d.billId+' · '+d.version);if(row.title)child(a,'p',row.title);child(a,'small',d.biennium+'  /  Document '+d.name+(d.revision?'  /  Revision '+d.revision:''));
+ if(row.note)child(a,'strong',row.note);child(a,'h3',d.billId+' · '+d.version);if(row.title)child(a,'p',row.title);child(a,'small',d.biennium+'  /  Document '+d.name+(d.revision?'  /  Revision '+d.revision:''));
  for(const h of row.hearings){child(a,'p',h.timePacific.replace('T',' ')+' PT · '+h.committee+' · '+h.room);child(a,'p',h.agendaNote);}
  for(const hit of row.hits)child(a,'p',hit.term+' — …'+hit.excerpt+'…');
  const actions=child(a,'div','');actions.className='resultActions';
@@ -97,11 +97,11 @@ function result(u){
 function post(url,data,signal){return fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data),signal});}
 el('cancel').onclick=()=>controller?.abort();
 function updateSyncLabel(syncing=false){
- const target=mode==='prefiled'?'prefiled bills':'all '+el('bien').value+' bills';
+ const target='all '+el('bien').value+' bills';
  el('sync').textContent=syncing?'Syncing '+target+'…':'Sync '+target;
 }
 el('bien').onchange=()=>updateSyncLabel();
-el('sync').onclick=()=>run(mode==='prefiled'?'sync-prefiled':'sync-all');
+el('sync').onclick=()=>run('sync-all');
 el('search').onclick=()=>run(mode);
 async function run(scope){
  document.querySelectorAll('[data-mode]').forEach(b=>b.disabled=true);

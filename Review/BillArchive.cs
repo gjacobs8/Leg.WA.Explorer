@@ -67,7 +67,7 @@ public sealed class BillArchive(LegislatureClient api, BillText texts)
     }
 
     private static Document ToDocument(XElement row,string biennium) => new(biennium,Field(row,"BillId"),
-        Field(row,"Name"),Field(row,"ShortFriendlyName"),Field(row,"HtmUrl"),Field(row,"HtmLastModifiedDate"));
+        Field(row,"Name"),Field(row,"ShortFriendlyName"),Field(row,"HtmUrl"),Field(row,"HtmLastModifiedDate"),Created:Field(row,"HtmCreateDate"));
 
     private async IAsyncEnumerable<Update> SyncCore(string? biennium,[EnumeratorCancellation] CancellationToken ct)
     {
@@ -170,7 +170,7 @@ public sealed class BillArchive(LegislatureClient api, BillText texts)
         string html=await response.Content.ReadAsStringAsync(ct);
         string hash=Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(html)));
         string? tag=response.Headers.ETag?.ToString();
-        if(last!=null && hash==last.Hash && doc==last.Doc with { Revision=null } && intact)
+        if(last!=null && hash==last.Hash && doc==last.Doc with { Revision=null,Created=doc.Created } && intact)
         {
             if(last.ETag!=tag) entries[entries.LastIndexOf(last)]=last with{ETag=tag};
             return false;
@@ -188,6 +188,25 @@ public sealed class BillArchive(LegislatureClient api, BillText texts)
         File.Move(Path.Combine(dir,"metadata.tmp"),Path.Combine(dir,"metadata.json"));
         entries.Add(entry);
         return true;
+    }
+
+    public async Task<Document?> PreviousAsync(Document selected,CancellationToken ct)
+    {
+        string num=Settings.BillNumber(selected.BillId);
+        var index=await ReadIndex(ct);
+        var family=index.Entries.Select(e=>e.Doc).Where(d=>d.Biennium==selected.Biennium && Settings.BillNumber(d.BillId)==num).ToList();
+        if(selected.Revision==null)
+        {
+            var catalog=await api.GetDocumentsByClassAsync(selected.Biennium,"Bills",num,ct);
+            foreach(var row in catalog.Root!.Elements())
+            {
+                var d=ToDocument(row,selected.Biennium);
+                if(d.BillId.EndsWith(num,StringComparison.Ordinal) && !family.Any(a=>a.Url==d.Url && a.Modified==d.Modified))
+                    family.Add(d);
+            }
+            selected=Document.LatestFirst(family).FirstOrDefault(d=>d.Url==selected.Url && d.Modified==selected.Modified)??selected;
+        }
+        return Document.LatestFirst(family).SkipWhile(d=>d!=selected).Skip(1).FirstOrDefault();
     }
 
     internal async Task<Dictionary<(string Url,string Modified),Document>> PublishedCopies(string biennium,CancellationToken ct)
