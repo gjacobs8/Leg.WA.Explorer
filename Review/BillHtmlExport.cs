@@ -59,6 +59,7 @@ public static class BillHtmlExport
                     var d=r.Document;
                     body.Append($"<article><h2>{E(d.VersionLabel)}</h2><p>{E(r.Title)}</p>");
                     if(!string.IsNullOrWhiteSpace(r.Note)) body.Append($"<p class='note'><strong>Note</strong> {E(r.Note)}</p>");
+                    if(r.Participation)body.Append("<p>"+Link("https://app.leg.wa.gov/CSI/","Committee sign-in and testimony")+" · "+Link("https://app.leg.wa.gov/committeeschedules/Home","Committee documents")+"</p>");
                     body.Append(Link(BillText.OfficialUri(d.Url).AbsoluteUri,"Official text for this version"));
                     foreach(var h in r.Hearings)body.Append($"<p>{E(h.TimePacific)} PT · {E(h.Committee)} · {E(h.Room)}<br>{E(h.AgendaNote)}</p>");
                     foreach(var hit in r.Hits)body.Append($"<p><strong>{E(hit.Term)}</strong></p><blockquote>{E(hit.Excerpt)}</blockquote>");

@@ -30,7 +30,7 @@ public sealed class ScoreStore(string root)
     }
 
     private static string Rubric(Settings settings) =>
-        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes("attention-v1\n"+settings.Model+"\n"+settings.Prompt.ReplaceLineEndings("\n"))));
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes("attention-markup-v2\n"+settings.Model+"\n"+settings.Prompt.ReplaceLineEndings("\n"))));
 
     public static string Key(Document doc) =>
         JsonSerializer.Serialize(new[]{doc.Biennium,doc.BillId,doc.Name,doc.Url,doc.Modified,doc.Revision});

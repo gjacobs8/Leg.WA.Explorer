@@ -45,9 +45,9 @@ internal static class BrowserUi
             }
             try
             {
-                if(req.Query.Mode is not ("archive" or "all" or "hearings" or "sync-all"))throw new ArgumentException("Unknown search scope.");
+                if(req.Query.Mode is not ("archive" or "all" or "hearings" or "executive" or "sync-all"))throw new ArgumentException("Unknown search scope.");
                 var updates = req.Query.Mode=="sync-all" ? reviewer.Archive.SyncAllAsync(req.Query.Biennium,token)
-                    : reviewer.RunAsync(req.Query,Settings.Parse(req.Profile.GetRawText()),token);
+                    : reviewer.RunAsync(req.Query,ListSettings.Parse(req.Profile.GetRawText()).At(req.Query.Biennium).For(),token);
                 await Emit(new { kind = "progress", message = "Reading Washington Legislature records…" });
                 await foreach (var u in updates)
                 {
@@ -67,7 +67,7 @@ internal static class BrowserUi
             try
             {
                 string index=req.NotedBiennium is null ? BillHtmlExport.Write(temp,req.Results,req.SetName)
-                    : await BillHtmlExport.WriteNotedAsync(temp,reviewer,req.NotedBiennium,Settings.Parse(req.Profile?.GetRawText()??"{}"),ct);
+                    : await BillHtmlExport.WriteNotedAsync(temp,reviewer,req.NotedBiennium,ListSettings.Parse(req.Profile?.GetRawText()??"{}").At(req.NotedBiennium).For(),ct);
                 using var bytes=new MemoryStream();
                 System.IO.Compression.ZipFile.CreateFromDirectory(Path.GetDirectoryName(index)!,bytes);
                 return Results.File(bytes.ToArray(),"application/zip","WALeg-HTML.zip");
@@ -79,7 +79,7 @@ internal static class BrowserUi
             try
             {
                 if (!docs.TryGetValue(req.DocumentKey, out var doc)) return Results.BadRequest("Run a search and select a bill version.");
-                var profile=Settings.Parse(req.Profile.GetRawText());
+                var profile=ListSettings.Parse(req.Profile.GetRawText()).At(doc.Biennium).For();
                 if(!req.ConfirmCost && ScoringCost.Warning(await scoring.EstimateAsync([doc],profile,token)) is string warning)
                     return Results.Conflict(warning);
                 return Results.Ok(await scoring.ScoreAsync(doc,profile,Environment.GetEnvironmentVariable("OPENAI_API_KEY"),token));

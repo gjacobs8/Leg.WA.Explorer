@@ -1,5 +1,7 @@
 # WALeg bill review
 
+See [START-HERE.md](START-HERE.md) for the Legislative Desk dashboard, migration, monitoring, advanced search and review workflow.
+
 WALeg searches Washington Legislature bill text in a native Windows WPF desktop app, from the command line or in a local browser. All three use the same .NET review engine and JSON settings.
 
 ## Run on Windows
@@ -46,10 +48,10 @@ The far-left column displays the shared bill note from the selected settings fil
 
 ## Search behavior
 
-- **Public hearings** defaults to the next 14 calendar days in Washington, including the rest of today. It skips cancelled meetings and executive sessions. Historical date ranges are available for replay. Each result shows the committee, Pacific time, room, agenda note, and published version. A proposed substitute mentioned only in an agenda note can differ from the published bill linked in the results. Check the agenda note when reviewing hearing text.
-- **All bills** queries the official Bills document class for one biennium, including original, substitute, engrossed and final versions. Search evaluates the newest published version per bill. Supply a bill number to narrow the query. The first biennium-wide search may download thousands of documents. Results arrive while it runs. Stop it in the UI or press Ctrl+C. Subsequent searches reuse texts cached by official URL and modification timestamp in your local application data folder under WALeg/text.
+- **Public hearings** defaults to the next 14 calendar days in Washington, including open written testimony windows from the previous day. It skips cancelled meetings and executive sessions. Historical date ranges are available for replay. Each result shows the committee, Pacific time, room, agenda note, and published version. A proposed substitute mentioned only in an agenda note can differ from the published bill linked in the results. Check the agenda note when reviewing hearing text.
+- **All bills** queries the official Bills document class for one biennium, including original, substitute, engrossed and final versions. Search evaluates the newest published version per bill. Supply a bill number to narrow the query. The first biennium-wide search may download thousands of documents. The desktop updates the grid after filtering. Stop it in the UI or press Ctrl+C. Subsequent searches reuse texts cached by official URL and modification timestamp in your local application data folder under WALeg/text.
 - **Search terms list** uses case-insensitive, literal whole words and phrases. Any one match qualifies. Whitespace can span lines. Add both singular and plural terms if needed. Each hit includes an excerpt from the document body. A blank search terms list or **--browse** includes the latest version of each eligible bill.
-- **Ignore list** operates on the four-digit bill number during search and scoring. Archive sync downloads every tracked family. For example, **1386**, **HB 1386** and **SHB 1386** exclude the same bill family. The ignore list applies to every biennium searched with that profile, including browsing and scoring.
+- **Ignore list** operates on the four-digit bill number during search and scoring. Archive sync downloads every tracked family. For example, **1386**, **HB 1386** and **SHB 1386** exclude the same bill family. Use the desktop migration to scope legacy lists and notes to one biennium.
 - Retrieval failures are reported separately. The CLI returns 0 for a completed search, 2 for a failure or partial search, and 130 for keyboard cancellation. **--json** emits match, progress, warning and done records, one per line. Look at the final counts to distinguish a complete zero-match search from partial coverage.
 
 ## Search speed
@@ -60,13 +62,13 @@ The far-left column displays the shared bill note from the selected settings fil
 
 ## Named lists and HTML export
 
-Choose **Gender**, **Sheriff**, **Firearms / 2A**, **Local Government**, **Parental Rights**, **Taxes**, **Law Offices**, **Constitutional Review**, or **Default** in the list set dropdown. The first three include editable example search terms. Use **New set** to create another topic. **Edit lists** lets you rename the set and edit search terms, ignored bill numbers and watched bill numbers. The desktop saves changes into the currently selected settings file. Older single-list settings open as a Default set.
+Choose **Gender**, **Sheriff**, **Firearms / 2A**, **Local Government**, **Parental Rights**, **Taxes**, **Law Offices**, **Constitutional Review**, or **Default** in the list set dropdown. There are 23 editable starter sets in total. Use **New set** to create another topic. **Edit lists** lets you rename the set and edit search terms, ignored bill numbers and watched bill numbers. The desktop saves changes into the currently selected settings file. Older single-list settings open as a Default set.
 
 **Law Offices** looks for potential compliance changes for firms, lawyers and staff, including employer obligations. Verify effective dates and enacted text before relying on a result. This bill search does not monitor separate court rules, bar notices or agency rulemaking.
 
 **Constitutional Review** checks for proposed Washington amendments and possible state and federal conflicts. Its bad-faith scenario tests how an official might abuse a power. The assessment separately considers defenses and safeguards. Both sets start with keyword matches. To review every available measure, select **Include bills without a search term match** and clear other filters before searching. Scoring is optional and uses paid API requests.
 
-Right-click a result to **Add to Ignore list** or **Add to Watch list** for the active set. Classification applies to the bill number across revisions and selected biennia. Moving a bill to one list removes it from the opposite list in that set. Watch and ignore membership remains independent in each set. Bill notes are shared across sets, and selecting a set reruns the current search. Watched bills qualify even without a search term match. **Watched bills only** narrows results to just those numbers in the selected search scope. Sync still archives all eligible bills.
+Right-click a result to **Add to Ignore list** or **Add to Watch list** for the active set. Classification applies to the bill number within the selected biennium. Moving a bill to one list removes it from the opposite list in that set. Watch and ignore membership remains independent in each set. Bill notes are shared across sets, and selecting a set reruns the current search. Watched bills qualify even without a search term match. **Watched bills only** narrows results to just those numbers in the selected search scope. Sync still archives all eligible bills.
 
 Choose **Export bills with notes…** to export the latest locally archived version of each annotated bill in the selected biennium, including ignored bills. The CLI equivalent is `WALeg.cmd export-notes --biennium 2025-26 --html Reports`. Each note appears on the HTML list and its bill page.
 
@@ -96,7 +98,7 @@ The default scoring model is **gpt-6-luna**. Older profiles using **gpt-4.1-mini
 
 Set **OPENAI_API_KEY** in the environment of the process that starts WALeg. Use an OpenAI API account with access to the model in settings. An API request may incur charges. Searching the Legislature works independently of scoring.
 
-Click **Send to OpenAI for score** on a specific result, or run the score command. The prompt and the complete extracted text of the named version are sent to the OpenAI Responses API with store set to false. The app requests a score from 0 to 100, a rationale and short supporting quotes. The score reflects the chosen prompt. Consult the linked official text for amendment typography and to verify quotations. An API error, including an overlong bill for the selected model, is reported without silently shortening the text.
+Click **Send to OpenAI for score** on a specific result, or run the score command. The prompt and the marked-up text of the named version are sent to the OpenAI Responses API with store set to false. The app requests a score from 0 to 100, a rationale and short supporting quotes. The score reflects the chosen prompt. Consult the linked official text for amendment typography and to verify quotations. An API error, including an overlong bill for the selected model, is reported without silently shortening the text.
 
 ```powershell
 .\WALeg.cmd score --biennium 2025-26 --bill 1386 --version 1386 --prompt "Assess fiscal exposure for a small Washington city." > HB1386-review.json

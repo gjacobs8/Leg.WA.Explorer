@@ -15,6 +15,7 @@ internal static class Program
         WALeg export-notes --html DIRECTORY [--biennium 2025-26] [--settings FILE]
         WALeg sync-all [--biennium 2025-26] [--json]
         WALeg archive [--biennium 2025-26] [--bill 1386] [--browse] [--settings FILE] [--json]
+        WALeg executive [--biennium 2025-26] [--days 14] [--browse]
         WALeg hearings [--biennium 2025-26] [--from YYYY-MM-DD] [--days 14] [--bill 1386] [--settings FILE] [--browse] [--json]
         WALeg score --bill 1386 --version 1386 [--biennium 2025-26] [--prompt TEXT] [--settings FILE]
         Add --revision ID to score an exact archived copy offline before sending it to OpenAI.
@@ -34,10 +35,10 @@ internal static class Program
             string cmd = args.FirstOrDefault() ?? "ui";
             if (cmd is "help" or "--help" or "-h") { Console.WriteLine(Help); return 0; }
             string options = cmd switch {
-                "export-notes" => "biennium settings html", "sync-all" => "biennium json", "ui" => "settings", "archive" => "settings biennium bill browse json", "hearings" => "settings biennium bill from days browse json",
+                "export-notes" => "biennium settings html", "sync-all" => "biennium json", "ui" => "settings", "archive" => "settings biennium bill browse json", "hearings" or "executive" => "settings biennium bill from days browse json",
                 "all" => "settings biennium bill browse json", "score" => "settings biennium bill version prompt revision",
                 _ => throw new ArgumentException(Help) };
-            if(cmd is "all" or "archive" or "hearings") options+=" set watch-only include-ignored html";
+            if(cmd is "all" or "archive" or "hearings" or "executive") options+=" set watch-only include-ignored html";
             if(cmd=="score") options+=" set";
             var opt = new Dictionary<string,string>();
             for (int i=1; i<args.Length; i++)
@@ -72,7 +73,7 @@ internal static class Program
                 return partial ? 2 : 0;
             }
             var book=ListSettings.Parse(await File.ReadAllTextAsync(settingsPath));
-            var settings=book.For(opt.GetValueOrDefault("set"));
+            var settings=book.At(opt.GetValueOrDefault("biennium",Settings.Biennia(DateOnly.FromDateTime(Settings.PacificNow))[0])).For(opt.GetValueOrDefault("set"));
             var scoring = new Scoring(http,texts);
             if (cmd == "ui") { await BrowserUi.Run(book,reviewer,scoring,stop.Token); return 0; }
             DateOnly today = DateOnly.FromDateTime(Settings.PacificNow);

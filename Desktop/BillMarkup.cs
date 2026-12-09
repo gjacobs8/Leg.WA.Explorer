@@ -40,10 +40,24 @@ internal static class BillMarkup
         if(document.Body!=null)foreach(var child in document.Body.ChildNodes)Render(child);
         return Page(output.ToString());
     }
+    internal static string Summary(string before,string after)
+    {
+        var lines=InlineDiffBuilder.Diff(before,after).Lines.Where(l=>l.Type is ChangeType.Inserted or ChangeType.Deleted).ToArray();
+        var changes=string.Join(" ",lines.Select(l=>l.Text));
+        var flags=new Dictionary<string,string>{
+            ["Taxes or fees"]="tax|taxes|fee|fees|assessment",["Penalties"]="fine|penalty|penalties|misdemeanor|felony",
+            ["Agency authority"]="authority|discretion|rulemaking|department may",["Definitions"]="means|defined|definition",
+            ["Duties"]="shall|must|may",["Exemptions"]="exempt|exemption|except",["Timing"]="effective|takes effect|expires|emergency",
+            ["Rights or safeguards"]="appeal|notice|hearing|consent|rights|protection",["Scope"]="relating to|new section"
+        };
+        return $"{lines.Count(l=>l.Type==ChangeType.Inserted)} added / {lines.Count(l=>l.Type==ChangeType.Deleted)} removed lines. Check "+
+            string.Join(", ",flags.Where(f=>System.Text.RegularExpressions.Regex.IsMatch(changes,@"\b(?:"+f.Value+@")\b",System.Text.RegularExpressions.RegexOptions.IgnoreCase)).Select(f=>f.Key).DefaultIfEmpty("version comparison"));
+    }
     internal static string Changes(string oldText,string newText,string oldLabel,string newLabel)
     {
         var model=InlineDiffBuilder.Diff(oldText,newText);
         var html=new StringBuilder("<h3>"+WebUtility.HtmlEncode(oldLabel)+" &#8594; "+WebUtility.HtmlEncode(newLabel)+"</h3>");
+        html.Append("<p>"+WebUtility.HtmlEncode(Summary(oldText,newText))+"</p>");
         int count=0;
         foreach(var line in model.Lines)
         {

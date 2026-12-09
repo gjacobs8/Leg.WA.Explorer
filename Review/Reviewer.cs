@@ -7,7 +7,14 @@ using Washington.Legislature;
 namespace WALeg.Review;
 
 public sealed record Search(string Mode, string Biennium, DateOnly From, int Days = 14, string? Bill = null, bool Browse = false, bool WatchOnly = false, string? ExactRevision = null, bool IncludeIgnored = false, string? ExactName = null);
-public sealed record Hearing(string TimePacific, string Committee, string Room, string AgendaNote, string AgendaBillId);
+public sealed record Hearing(string TimePacific, string Committee, string Room, string AgendaNote, string AgendaBillId,string Kind="Public",string AgendaId="")
+{
+    public DateTime Start=>DateTime.Parse(TimePacific,CultureInfo.InvariantCulture);
+    public DateTime? Deadline(DateTime now)=>Kind=="Executive" ? (Start>=now?Start:null) :
+        now<Start.AddHours(-1)?Start.AddHours(-1):now<Start.AddHours(24)?Start.AddHours(24):null;
+    public string Summary=>$"{Kind} • {Start:ddd MMM d yyyy h:mm tt} PT • {Committee} {Room}\n{AgendaNote}"+
+        (Kind=="Public"?$"\nSign in by {Start.AddHours(-1):MMM d h:mm tt} PT • Written testimony by {Start.AddHours(24):MMM d h:mm tt} PT":"");
+}
 public sealed record Document(string Biennium, string BillId, string Name, string Version, string Url, string Modified, string? Revision = null, string? Created = null)
 {
     public string VersionLabel => string.IsNullOrWhiteSpace(Version) ? Name
@@ -20,7 +27,7 @@ public sealed record Document(string Biennium, string BillId, string Name, strin
         .ThenByDescending(d=>d.Modified,StringComparer.Ordinal).ThenByDescending(d=>d.Name,StringComparer.Ordinal)
         .ThenByDescending(d=>d.Revision,StringComparer.Ordinal);
 }
-public record Result(Document Document, string Title, List<Hit> Hits, IReadOnlyList<Hearing> Hearings, string Note="");
+public record Result(Document Document, string Title, List<Hit> Hits, IReadOnlyList<Hearing> Hearings, string Note=""){ public bool Participation {get;init;} }
 public sealed record Update(string Kind, string Message, Result? Result = null);
 
 public sealed class Reviewer(LegislatureClient api, BillText texts)
@@ -42,7 +49,7 @@ public sealed class Reviewer(LegislatureClient api, BillText texts)
             await foreach(var update in source) yield return update;
             yield break;
         }
-        if (q.Mode is not ("all" or "prefiled" or "hearings")) throw new ArgumentException("Choose all, prefiled or hearings.");
+        if (q.Mode is not ("all" or "prefiled" or "hearings" or "executive")) throw new ArgumentException("Choose all, prefiled or hearings.");
         if (q.Days is < 1 or > 90) throw new ArgumentException("Hearing range must be 1 to 90 days.");
         var watch=settings.WatchList.ToHashSet();
         var exclude = settings.Blacklist.Select(Settings.BillNumber).ToHashSet();
@@ -52,30 +59,31 @@ public sealed class Reviewer(LegislatureClient api, BillText texts)
         var selected = new Dictionary<(string Biennium, string Number), List<Hearing>>();
         bool Wanted(string num) => (q.IncludeIgnored || !exclude.Contains(num)) && (!q.WatchOnly || watch.Contains(num)) && (only == null || only == num);
         int errors = 0;
-        if (q.Mode == "hearings")
+        if (q.Mode is ("hearings" or "executive"))
         {
             DateOnly end = q.From.AddDays(q.Days);
-            var meetings = Rows(await api.GetCommitteeMeetingsAsync(Date(q.From), Date(end), ct));
+            var from=q.From==DateOnly.FromDateTime(Settings.PacificNow) && q.Mode=="hearings"?q.From.AddDays(-1):q.From;
+            var meetings = Rows(await api.GetCommitteeMeetingsAsync(Date(from), Date(end), ct));
             foreach (var m in meetings)
             {
                 if (Field(m, "Cancelled").Equals("true", StringComparison.OrdinalIgnoreCase)) continue;
                 DateTime when = DateTime.Parse(Field(m, "Date"), CultureInfo.InvariantCulture);
-                if (when < q.From.ToDateTime(TimeOnly.MinValue) || when >= end.ToDateTime(TimeOnly.MinValue)) continue;
-                if (q.From == DateOnly.FromDateTime(Settings.PacificNow) && when < Settings.PacificNow) continue;
+                if (when < from.ToDateTime(TimeOnly.MinValue) || when >= end.ToDateTime(TimeOnly.MinValue)) continue;
+                if (q.From == DateOnly.FromDateTime(Settings.PacificNow) && when.AddHours(q.Mode=="hearings"?24:0) <= Settings.PacificNow) continue;
                 string committee = string.Join(", ", m.Descendants(N + "Committee").Select(c => Field(c, "LongName")));
                 var agenda = await TryRows(() => api.GetCommitteeMeetingItemsAsync(Field(m, "AgendaId"), ct),ct);
                 if (agenda.Error != null) { errors++; yield return new("warning", $"{committee} {when:g}: {agenda.Error}"); continue; }
                 foreach (var item in agenda.Rows)
                 {
                     if (Field(item,"Biennium") != q.Biennium) continue;
-                    if (Field(item, "HearingType") != "Public" || Field(item, "BillId") == "") continue;
+                    if (Field(item, "HearingType") != (q.Mode=="executive"?"Executive":"Public") || Field(item, "BillId") == "") continue;
                     string num;
                     try { num = Settings.BillNumber(Field(item,"BillId")); }
                     catch (ArgumentException) { continue; }
                     if (!Wanted(num)) continue;
                     var key = (Field(item,"Biennium"), num);
                     if (!selected.TryGetValue(key, out var hearings)) selected[key] = hearings = [];
-                    hearings.Add(new(Field(m,"Date"), committee, Field(m,"Room"), Field(item,"ItemDescription"), Field(item,"BillId")));
+                    hearings.Add(new(Field(m,"Date"), committee, Field(m,"Room"), Field(item,"ItemDescription"), Field(item,"BillId"),Field(item,"HearingType"),Field(m,"AgendaId")));
                 }
             }
         }
@@ -108,7 +116,7 @@ public sealed class Reviewer(LegislatureClient api, BillText texts)
                     || created <= DateTime.Parse(hearing.TimePacific,CultureInfo.InvariantCulture);
             }
             var agendas = new Dictionary<string,List<Hearing>>();
-            if (q.Mode == "hearings")
+            if (q.Mode is ("hearings" or "executive"))
             {
                 foreach (var row in docs.Rows)
                     agendas[Field(row,"Name")] = selected[(group.Biennium,group.Number!)]
@@ -117,7 +125,7 @@ public sealed class Reviewer(LegislatureClient api, BillText texts)
             var documents = docs.Rows.Select(row => new Document(group.Biennium, Field(row,"BillId"),
                     Field(row,"Name"), Field(row,"ShortFriendlyName"), Field(row,"HtmUrl"), Field(row,"HtmLastModifiedDate"),Created:Field(row,"HtmCreateDate")))
                 .Where(d => System.Text.RegularExpressions.Regex.IsMatch(d.BillId, @"\d{4}$"))
-                .Where(d => q.Mode != "hearings" || agendas[d.Name].Count > 0)
+                .Where(d => q.Mode is not ("hearings" or "executive") || agendas[d.Name].Count > 0)
                 .Where(d => Wanted(d.BillId[^4..]) && (group.Number == null || group.Number == d.BillId[^4..]))
                 .Where(d=>q.ExactName==null || d.Name==q.ExactName)
                 .GroupBy(d=>Settings.BillNumber(d.BillId)).Select(g=>Document.LatestFirst(g).First()).ToArray();

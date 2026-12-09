@@ -20,7 +20,7 @@ article h3{margin:0;font:600 22px Georgia,serif}article p{margin:6px 0 10px}a{co
 </style></head><body>
 <header><span class="brand">WALeg</span><a href="https://leg.wa.gov/" target="_blank" rel="noreferrer">Washington Legislature ↗</a></header>
 <main><h1>Bill review</h1><section class="panel" aria-label="Bill search">
-<nav aria-label="Search scope"><button data-mode="archive" aria-pressed="true">Full archive</button><button data-mode="hearings" aria-pressed="false">Public hearings</button><button data-mode="all" aria-pressed="false">All bills</button></nav>
+<nav aria-label="Search scope"><button data-mode="archive" aria-pressed="true">Full archive</button><button data-mode="hearings" aria-pressed="false">Public hearings</button><button data-mode="executive" aria-pressed="false">Executive sessions</button><button data-mode="all" aria-pressed="false">All bills</button></nav>
 <div class="row"><label>Biennium<select id="bien"></select></label><label id="fromField" hidden>From (Pacific)<input type="date" id="from"></label><label id="daysField" hidden>Days ahead<input id="days" type="number" value="14" min="1" max="90"></label><label>Bill number (optional)<input id="bill" size="18" placeholder="e.g. HB 1386"></label></div>
 <label>List set <select id="sets"></select></label> <button id="newSet">New set</button>
 <details><summary>Search settings &amp; scoring prompt</summary>
@@ -60,8 +60,8 @@ function setProfile(s){
  const sets=s.listSets??[{name:'Default',searchTerms:s.searchTerms??s.whitelist,ignoreList:s.ignoreList??s.blacklist,watchList:s.watchList??[]}];
  if(!Array.isArray(sets)||!sets.length||!sets.every(v=>typeof v.name==='string'&&[v.searchTerms,v.ignoreList,v.watchList].every(Array.isArray))||typeof s.prompt!=='string'||typeof s.model!=='string')throw Error('Invalid list settings.');
  const name=s.activeSet??sets[0].name;if(!sets.some(v=>v.name===name))throw Error('Unknown active set.');
- book=structuredClone({schemaVersion:s.schemaVersion??1,notes:s.notes??{},activeSet:name,listSets:sets,prompt:s.prompt,model:s.model});
- el('prompt').value=book.prompt;el('model').value=book.model;showSet();clearResults();
+ book=structuredClone({...s,schemaVersion:s.schemaVersion??1,notes:s.notes??{},activeSet:name,listSets:sets,prompt:s.prompt,model:s.model});
+ el('prompt').value=book.prompt;el('model').value=book.model;showSet();clearResults();periodView(el('bien').value);
 }
 function clearResults(){exportRows=[];el('export').disabled=true;el('results').replaceChildren();}
 el('sets').onchange=()=>{profile();book.activeSet=el('sets').value;showSet();run(mode);};
@@ -84,14 +84,14 @@ el('save').onclick=()=>download('waleg-settings.json',profile());
 el('reset').onclick=()=>{setProfile(defaults.settings);el('profileStatus').textContent='Startup settings restored.';};
 document.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>{
  mode=b.dataset.mode;updateSyncLabel();document.querySelectorAll('[data-mode]').forEach(v=>v.setAttribute('aria-pressed',v===b));
- el('fromField').hidden=el('daysField').hidden=mode!=='hearings';
+ el('fromField').hidden=el('daysField').hidden=mode!=='hearings'&&mode!=='executive';
 });
 function child(parent,tag,text){const n=document.createElement(tag);n.textContent=text;parent.append(n);return n;}
 function result(u){
  exportRows.push(u.result);el('export').disabled=false;
  const row=u.result,d=row.document,a=child(el('results'),'article','');
  if(row.note)child(a,'strong',row.note);child(a,'h3',d.billId+' · '+d.versionLabel);if(row.title)child(a,'p',row.title);child(a,'small',d.biennium);
- for(const h of row.hearings){child(a,'p',h.timePacific.replace('T',' ')+' PT · '+h.committee+' · '+h.room);child(a,'p',h.agendaNote);}
+ for(const h of row.hearings){child(a,'p',h.summary);}
  for(const hit of row.hits)child(a,'p',hit.term+' — …'+hit.excerpt+'…');
  const actions=child(a,'div','');actions.className='resultActions';
  const link=child(actions,'a','Read bill text ↗');link.href=d.url.replace(/^http:/,'https:');link.target='_blank';link.rel='noreferrer';
@@ -107,6 +107,7 @@ function result(u){
    }
    const r=await res.json();if(!res.ok)throw Error(r);
    out.replaceChildren();child(out,'h3','Attention '+r.assessment.score+' / 100 • '+r.assessment.direction);child(out,'p',r.assessment.rationale);
+   for(const [title,body] of Object.entries(r.assessment.sections??{})){const section=child(out,'details','');child(section,'summary',title);child(section,'p',body);}
    for(const quote of r.assessment.evidence)child(out,'blockquote',quote);
    child(out,'button','Download assessment').onclick=()=>download(d.name+'-review.json',r);
   }catch(err){out.textContent=err.message;}finally{score.disabled=false;}
@@ -118,7 +119,18 @@ function updateSyncLabel(syncing=false){
  const target='all '+el('bien').value+' bills';
  el('sync').textContent=syncing?'Syncing '+target+'…':'Sync '+target;
 }
-el('bien').onchange=()=>updateSyncLabel();
+function periodView(next){
+ if(!next)return;
+ if(book.period && book.period!==next){
+  book.periods??={};
+  const lists=key=>Object.fromEntries(book.listSets.map(s=>[s.name,s[key]]));
+  book.periods[book.period]={notes:book.notes,watch:lists('watchList'),ignore:lists('ignoreList')};
+  const saved=book.periods[next];delete book.periods[next];book.notes=saved?.notes??{};
+  for(const s of book.listSets){s.watchList=saved?.watch?.[s.name]??[];s.ignoreList=saved?.ignore?.[s.name]??[];}
+ }
+ book.period=next;showSet();clearResults();
+}
+el('bien').onchange=()=>{profile();periodView(el('bien').value);updateSyncLabel();};
 el('sync').onclick=()=>run('sync-all');
 el('search').onclick=()=>run(mode);
 async function run(scope){
@@ -139,5 +151,5 @@ async function run(scope){
   }
  }catch(err){el('status').textContent=err.name==='AbortError'?'Stopped.':err.message;}finally{el('sets').disabled=el('newSet').disabled=el('load').disabled=el('reset').disabled=false;document.querySelectorAll('[data-mode]').forEach(b=>b.disabled=false);el('bien').disabled=el('sync').disabled=false;updateSyncLabel();el('search').disabled=false;el('cancel').hidden=true;}
 };
-fetch('/defaults').then(r=>r.json()).then(d=>{defaults=d;setProfile(d.settings);for(const value of d.biennia)el('bien').add(new Option(value,value));el('from').value=d.today;el('exportNotes').disabled=false;updateSyncLabel();el('sync').disabled=false;el('search').disabled=false;}).catch(e=>el('status').textContent=e.message);
+fetch('/defaults').then(r=>r.json()).then(d=>{defaults=d;setProfile(d.settings);for(const value of d.biennia)el('bien').add(new Option(value,value));periodView(el('bien').value);el('from').value=d.today;el('exportNotes').disabled=false;updateSyncLabel();el('sync').disabled=false;el('search').disabled=false;}).catch(e=>el('status').textContent=e.message);
 </script></body></html>

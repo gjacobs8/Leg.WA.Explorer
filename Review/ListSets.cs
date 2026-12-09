@@ -31,6 +31,19 @@ public sealed record ListSet(string Name,string[] SearchTerms,string[] IgnoreLis
 public sealed record ListSettings(string ActiveSet,ListSet[] ListSets,string Prompt,string Model)
 {
     public Dictionary<string,string> Notes {get;init;} = new();
+    public string? Period {get;init;}
+    public Dictionary<string,PeriodData> Periods {get;init;}=new();
+    public string ProfileId {get;init;}=Guid.NewGuid().ToString("N");
+    public ListSettings At(string period)
+    {
+        if(Period==period)return this;
+        if(Period==null)return this with{Period=period};
+        var map=new Dictionary<string,PeriodData>(Periods);
+        map[Period]=new(Notes,ListSets.ToDictionary(x=>x.Name,x=>x.WatchList),ListSets.ToDictionary(x=>x.Name,x=>x.IgnoreList));
+        map.Remove(period,out var next);
+        return this with{Period=period,Periods=map,Notes=next?.Notes??new(),
+            ListSets=ListSets.Select(x=>x with{IgnoreList=next?.Ignore.GetValueOrDefault(x.Name)??[],WatchList=next?.Watch.GetValueOrDefault(x.Name)??[]}).ToArray()};
+    }
     public int SchemaVersion { get; init; }
     public ListSet Find(string name)=>ListSets.FirstOrDefault(s=>s.Name.Equals(name,StringComparison.OrdinalIgnoreCase))
         ?? throw new ArgumentException($"Unknown list set '{name}'.");
@@ -90,13 +103,13 @@ public sealed record ListSettings(string ActiveSet,ListSet[] ListSets,string Pro
         }
         if(book.ListSets is not {Length:>0} || string.IsNullOrWhiteSpace(book.Model) || string.IsNullOrWhiteSpace(book.Prompt))
             throw new ArgumentException("Settings require a list set, prompt and model.");
-        if(book.SchemaVersion<7)
+        if(book.SchemaVersion<8)
         {
             using var stream=typeof(ListSettings).Assembly.GetManifestResourceStream("WALeg.defaults.json")!;
             var defaults=JsonSerializer.Deserialize<ListSettings>(stream,Settings.Json)!;
             var builtins=defaults.ListSets.ToDictionary(s=>s.Name,StringComparer.OrdinalIgnoreCase);
             {
-                var starters=defaults.ListSets.Where(s=>s.Name is "Law Offices" or "Constitutional Review" ||
+                var starters=defaults.ListSets.Where(s=>defaults.ListSets.Skip(9).Contains(s) || (book.SchemaVersion<7 && s.Name is ("Law Offices" or "Constitutional Review")) ||
                     (book.SchemaVersion<2 && s.Name is ("Gender" or "Sheriff" or "Firearms / 2A")));
                 var missing=starters.Where(s=>!book.ListSets.Any(old=>old.Name.Equals(s.Name,StringComparison.OrdinalIgnoreCase)));
                 book=book with { ListSets=book.ListSets.Concat(missing).ToArray() };
@@ -118,7 +131,7 @@ public sealed record ListSettings(string ActiveSet,ListSet[] ListSets,string Pro
         var normalized=book.ListSets.Select(s=>s.Normalize()).ToArray();
         if(normalized.Select(s=>s.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count()!=normalized.Length)
             throw new ArgumentException("List set names must be unique.");
-        book=book with{ListSets=normalized,SchemaVersion=Math.Max(7,book.SchemaVersion)};
+        book=book with{ListSets=normalized,SchemaVersion=Math.Max(8,book.SchemaVersion)};
         return book with{ActiveSet=book.Find(book.ActiveSet).Name};
     }
     public string Save(string path,string expected)

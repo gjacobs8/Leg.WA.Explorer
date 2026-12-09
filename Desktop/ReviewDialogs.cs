@@ -9,7 +9,7 @@ internal static class ReviewDialogs
     {
         var panel=new StackPanel{Margin=new Thickness(20)};
         var window=new Window{Title=title,Owner=owner,WindowStartupLocation=WindowStartupLocation.CenterOwner,
-            Width=430,SizeToContent=SizeToContent.Height,Content=panel,ResizeMode=ResizeMode.NoResize};
+            Width=520,MaxHeight=SystemParameters.WorkArea.Height-50,SizeToContent=SizeToContent.Height,Content=new ScrollViewer{Content=panel,VerticalScrollBarVisibility=ScrollBarVisibility.Auto}};
         foreach(var (label,input) in fields)
         {
             if(label.Length>0) panel.Children.Add(new TextBlock{Text=label});

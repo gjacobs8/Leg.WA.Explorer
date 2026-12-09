@@ -33,6 +33,7 @@ try
         if(mode=="hearings") Check(match.Hearings.Single().Committee=="House Finance","public agenda");
         Check(r.Last().Message.Contains("0 retrieval issues"),"no retrieval errors");
     }
+    Check((await Run("executive",s)).Any(x=>x.Result?.Hearings.Any(h=>h.Kind=="Executive")==true),"executive scope");
     Check(fake.TextCalls==1,"persistent version cache");
     Check(new TermMatcher(["tax"]).Find("syntax taxation").Count==0,"whole terms");
     Check((await Run("all",s with{Blacklist=["1386","1234"]})).All(u=>u.Kind!="match"),"exclusions");
@@ -57,13 +58,13 @@ try
     await api.GetLegislativeStatusChangesByBillIdAsync("2025-26","SHB 1386","2025-01-01","2025-02-01");
     using var defaultsStream=typeof(ListSettings).Assembly.GetManifestResourceStream("WALeg.defaults.json")!;
     var defaults=System.Text.Json.JsonSerializer.Deserialize<ListSettings>(defaultsStream,Settings.Json)!;
-    Check(defaults.ListSets.Select(set=>defaults.For(set.Name).Prompt).Distinct().Count()==9,"nine distinct review prompts");
+    Check(defaults.ListSets.Select(set=>defaults.For(set.Name).Prompt).Distinct().Count()==23,"23 distinct review prompts");
     var v6=defaults with {SchemaVersion=6,ListSets=defaults.ListSets.Take(7).ToArray(),ActiveSet="Taxes",Notes=new(){["1386"]="Keep"}};
     ListSettings Reload(ListSettings b)=>ListSettings.Parse(System.Text.Json.JsonSerializer.Serialize(b,Settings.Json));
     var migrated=Reload(v6);
-    Check(migrated.ListSets.Length==9 && migrated.ActiveSet=="Taxes" && migrated.Notes["1386"]=="Keep" && Reload(migrated).ListSets.Length==9,"add two sets once");
+    Check(migrated.ListSets.Length==23 && migrated.ActiveSet=="Taxes" && migrated.Notes["1386"]=="Keep" && Reload(migrated).ListSets.Length==23,"add two sets once");
     var customized=Reload(v6.WithSet(null,new ListSet("law offices",["mine"],["1234"],["1235"]){Prompt="My firm"}));
-    Check(customized.For("Law Offices").Prompt=="My firm" && customized.ListSets.Length==9 && customized.For("law offices").WatchList.Single()=="1235","keep user set with same name");
+    Check(customized.For("Law Offices").Prompt=="My firm" && customized.ListSets.Length==23 && customized.For("law offices").WatchList.Single()=="1235","keep user set with same name");
     var firmMatcher=new TermMatcher(migrated.For("Law Offices").Whitelist);
     var rightsMatcher=new TermMatcher(migrated.For("Constitutional Review").Whitelist);
     Check(firmMatcher.Find("A law firm must maintain client funds in a trust account.").Count>=3 && firmMatcher.Find("Each employer shall post a notice.").Count>0,"firm and general duties");
@@ -130,6 +131,30 @@ try
     File.WriteAllText(listFile,"original");
     taxes.Save(listFile,"original");
     var restored=ListSettings.Parse(File.ReadAllText(listFile));
+    var edited=Civic.Mark("<p>They <span style='text-decoration:line-through'>may</span> <u>shall</u> act.</p><script>skip</script>");
+    Check(edited=="They [DELETED: may] [ADDED: shall] act." && Civic.ChangesOnly(edited,"ADDED")=="shall","markup sent to scoring");
+    Check(new ExpressionFilter("tax AND property OR regulat* NOT repeal").Matches("new regulations"),"OR wildcard");
+    Check(!new ExpressionFilter("tax AND property OR regulat* NOT repeal").Matches("repeal the regulations"),"NOT");
+    Check(new ExpressionFilter("parent NEAR/2 consent").Matches("consent of a parent")&&!new ExpressionFilter("parent NEAR/1 consent").Matches("consent of a parent"),"proximity");
+    Check(new ExpressionFilter("\"local government\" AND 42.56").Matches("Local government under 42.56.010"),"phrase and RCW");
+    var schedule=new Hearing("2025-01-20T10:00:00","Finance","Room","Test","HB 1386");
+    Check(schedule.Deadline(schedule.Start.AddHours(-2))==schedule.Start.AddHours(-1) && schedule.Deadline(schedule.Start)==schedule.Start.AddHours(24) && schedule.Deadline(schedule.Start.AddHours(24))==null,"deadline windows");
+    Check(Civic.Calendar(schedule,doc.BillId,Civic.BillUrl(doc)).Contains("DTSTART:20250120T180000Z"),"calendar Pacific to UTC");
+    Check(Civic.Urgency([schedule],schedule.Start.AddHours(-2))==100 && Civic.Urgency([],schedule.Start)==0,"urgency without AI");
+    var isolated=Reload(restored.At("2025-26").At("2027-28"));
+    Check(isolated.Notes.Count==0 && isolated.For().WatchList.Length==0 && isolated.For("Default").Blacklist.Length==0,"period isolation");
+    Check(isolated.At("2025-26").For().Notes["1386"]=="Good"&&isolated.At("2025-26").For().WatchList.Contains("1386"),"period round trip");
+    var journal=new Journal(tmp);
+    journal.Put("a","1386",new Assignment(Private:"secret",Public:"share"));
+    Check(new Journal(tmp).Read<Assignment>("a")["1386"].Private=="secret"&&journal.Read<Assignment>("b").Count==0,"SQLite isolation and persistence");
+    var roll=System.Xml.Linq.XDocument.Parse("<R><RollCall><BillId>HB 1386</BillId><Votes><Vote><MemberId>7</MemberId><VOte>Yea</VOte></Vote></Votes></RollCall></R>");
+    Check(ActivityFeed.ParseVotes(roll).Single().Choice=="Yea","roll call wire spelling");
+    if(Environment.GetEnvironmentVariable("WALEG_TEST_XML") is string fixture){
+        var live=ActivityFeed.ParseActivity(System.Xml.Linq.XDocument.Load(Path.Combine(fixture,"q5")),"2025-26");
+        var votes=ActivityFeed.ParseVotes(System.Xml.Linq.XDocument.Load(Path.Combine(fixture,"q0")));
+        Check(live["1217"].Sponsor!=""&&live["1217"].Status!=""&&votes.Length>90&&votes.Any(v=>v.Choice=="Yea"),"legislature response samples");
+        Console.WriteLine($"Parsed {live.Count} bills and {votes.Length} individual vote records from WA samples.");
+    }
     Check(restored.For().Prompt=="Focus on taxes" && restored.For("Default").Prompt=="Review","independent prompts");
     Check(restored.ActiveSet=="Taxes" && restored.For().WatchList.SequenceEqual(["1386"]),"set persistence");
     Check(restored.For("Sheriff").Notes["1386"]=="Good" && !restored.For("Sheriff").WatchList.Contains("1386"),"shared note with independent membership");

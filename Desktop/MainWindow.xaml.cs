@@ -16,12 +16,24 @@ internal sealed record BillRow : Result, INotifyPropertyChanged
 {
     public BillRow(Result result) : base(result) {}
     public event PropertyChangedEventHandler? PropertyChanged;
+    public string Highlights="";
+    public bool Watched,Hidden,Stale;
+    public Observation Snapshot=null!;
+    public Movement Move {get;set;}=new();
+    public Assignment TaskInfo {get;set;}=new();
+    public string Matches {get;set;}="";
+    public string Change {get;set;}="";
+    public int Urgency=>Civic.Urgency(Hearings,Settings.PacificNow,DateTime.TryParse(TaskInfo.Due,out var d)?d.Date.AddDays(1).AddTicks(-1):null);
+    public string Next=>Hearings.Select(h=>h.Deadline(Settings.PacificNow)).Min()?.ToString("MMM d h:mm tt")??TaskInfo.Due;
+    public string? Confidence=>Review?.Assessment.Confidence;
+    public string Number=>Settings.BillNumber(Document.BillId);
     public Report? Review { get; private set; }
     public string? Effect => Review?.Assessment.Direction;
     public int? Score => Review?.Assessment.Score;
     public void Display(Report? review)
     {
         Review=review;
+        PropertyChanged?.Invoke(this,new PropertyChangedEventArgs(nameof(Confidence)));
         PropertyChanged?.Invoke(this,new PropertyChangedEventArgs(nameof(Effect)));
         PropertyChanged?.Invoke(this,new PropertyChangedEventArgs(nameof(Score)));
     }
@@ -47,7 +59,7 @@ public partial class MainWindow : Window
     private string resultSet="";
     private CancellationTokenSource? active;
     private Report? report;
-    private readonly string[] modes=["archive","hearings","all"];
+    private readonly string[] modes=["archive","hearings","all","executive"];
 
     public MainWindow()
     {
@@ -57,11 +69,14 @@ public partial class MainWindow : Window
         texts=new(http,Path.Combine(data,"text"));
         reviewer=new(new LegislatureClient(http),texts);
         scoring=new Scoring(http,texts);
+        journal=new(texts.ArchiveRoot);
+        feed=new(new LegislatureClient(http));
         Results.ItemsSource=rows;
         FromDate.SelectedDate=Settings.PacificNow.Date;
         Biennium.ItemsSource=Settings.Biennia(DateOnly.FromDateTime(Settings.PacificNow));
         Biennium.SelectedIndex=0;
         Load(Path.Combine(AppContext.BaseDirectory,"settings.json"));
+        InitializeMonitor();
         ContentRendered+=StartReview;
         Closed+=(_,_)=>{preview?.Cancel();active?.Cancel();http.Dispose();};
     }
@@ -84,7 +99,16 @@ public partial class MainWindow : Window
         {
             string json=File.ReadAllText(path);
             var book=ListSettings.Parse(json);
+            if(book.Period==null && (book.Notes.Count>0 || book.ListSets.Any(x=>x.WatchList.Length+x.IgnoreList.Length>0))){
+                var target=new ComboBox{ItemsSource=Biennium.ItemsSource,SelectedItem=Biennium.SelectedItem};
+                if(!ReviewDialogs.Ask(this,"Assign legacy lists",("Which biennium owns the existing watch lists, ignores and notes?",target)))return;
+                book=book.At((string)target.SelectedItem);
+                File.Copy(path,path+"."+Guid.NewGuid().ToString("N")+".bak");
+                json=book.Save(path,json);
+            }
+            if(!json.Contains("\"profileId\""))book=book with{ProfileId=Civic.Digest(Path.GetFullPath(path).ToUpperInvariant())};
             settingsFile=path; originalJson=json;
+            book=book.At((string)Biennium.SelectedItem);
             ApplyLists(book,true);
             RefreshPrompts(ProfilePrompt);
             ProfileName.Text=Path.GetFileName(path); ProfileName.ToolTip=path;
@@ -93,11 +117,11 @@ public partial class MainWindow : Window
     }
     private void ApplyLists(ListSettings book,bool clearResults)
     {
-        lists=book; settings=book.For();
+        lists=book; settings=book.For();Period=(string)Biennium.SelectedItem;
         updatingSets=true;
         try{Sets.ItemsSource=book.ListSets.Select(s=>s.Name).ToArray();Sets.SelectedItem=book.ActiveSet;}
         finally{updatingSets=false;}
-        if(clearResults){rows.Clear();resultSet=book.ActiveSet;RefreshPrompts(ProfilePrompt); Prompt.Text=settings.Prompt;}
+        if(clearResults){rows.Clear();Cards.Children.Clear();Health.Text="";Inbox.Clear();resultSet=book.ActiveSet;RefreshPrompts(ProfilePrompt); Prompt.Text=settings.Prompt;}
     }
 
     private bool SaveLists(ListSettings book,bool clearResults)
@@ -142,6 +166,7 @@ public partial class MainWindow : Window
         watch.Click+=WatchBill;
         menu.Items.Add(ignore);
         menu.Items.Add(watch);
+        var restore=new MenuItem{Header="Restore ignored bill"};restore.Click+=Restore;menu.Items.Add(restore);
         var changes=new MenuItem{Header="View changes…"};
         changes.Click+=async (_,_)=>{if(e.Row.Item is Result item)await ViewChanges(item);};
         menu.Items.Add(changes);
@@ -149,18 +174,24 @@ public partial class MainWindow : Window
     }
     private void IgnoreBill(object sender,RoutedEventArgs e)=>Classify(sender,false);
     private void WatchBill(object sender,RoutedEventArgs e)=>Classify(sender,true);
-    private void Classify(object sender,bool watch)
+    private async void Classify(object sender,bool watch)
     {
         if(active!=null || lists==null || sender is not MenuItem item || ItemsControl.ItemsControlFromItemContainer(item) is not ContextMenu menu ||
             menu.PlacementTarget is not DataGridRow {Item:Result row})return;
         var set=lists.Find(lists.ActiveSet);
         string num=Settings.BillNumber(row.Document.BillId);
+        var duration=new ComboBox{ItemsSource=new[]{"This version","Until substantive change","Entire biennium"},SelectedIndex=0};
         var note=new TextBox{Text=lists.Notes.GetValueOrDefault(num,"")};
-        if(!ReviewDialogs.Ask(this,watch?"Add to watch list":"Add to ignore list",($"Note for {row.Document.BillId} (e.g. Good or Bad)",note)))return;
+        if(!ReviewDialogs.Ask(this,watch?"Add to watch list":"Add to ignore list",watch?[("Shared note",note)]:[("Shared note",note),("Ignore for",duration)]))return;
+        if(!watch && duration.SelectedIndex<2){
+            await Suppress(row,duration.SelectedIndex==1,note.Text);return;
+        }
+        SetSuppression(num,null);
         if(!SaveLists(lists.WithSet(set.Name,set.Classify(num,watch),new Dictionary<string,string>{[num]=note.Text}),false))return;
         foreach(var itemRow in rows.Where(r=>Settings.BillNumber(r.Document.BillId)==num).ToArray())
             rows[rows.IndexOf(itemRow)]=itemRow with {Note=note.Text.Trim()};
         if(!watch && IncludeIgnored.IsChecked!=true)foreach(var r in rows.Where(r=>Settings.BillNumber(r.Document.BillId)==num).ToArray())rows.Remove(r);
+        await Work(SearchSelected);
         Status.Text=$"{row.Document.BillId} added to the {(watch?"watch":"ignore")} list in {set.Name}.";
     }
     private async void ExportHtml(object sender,RoutedEventArgs e)
@@ -168,7 +199,8 @@ public partial class MainWindow : Window
         if(rows.Count==0){Status.Text="Search for bills before exporting.";return;}
         var picker=new OpenFolderDialog{Title="Choose where to export the bill list"};
         if(picker.ShowDialog(this)!=true)return;
-        var snapshot=Results.Items.OfType<Result>().ToArray();
+        var opts=ExportOptions();if(opts==null)return;
+        var snapshot=Results.Items.OfType<BillRow>().Select(r=>PublicResult(r,opts)).ToArray();
         string name=resultSet;
         try
         {
@@ -235,23 +267,24 @@ public partial class MainWindow : Window
     private void LoadProfile(object sender,RoutedEventArgs e)
     {
         var picker=new OpenFileDialog{Filter="WALeg settings (*.json)|*.json"};
-        if(picker.ShowDialog(this)==true) Load(picker.FileName);
+        if(picker.ShowDialog(this)==true){Load(picker.FileName);if(lists!=null)LoadLocal();}
     }
     private void ScopeChanged(object sender,SelectionChangedEventArgs e)
     {
         if(DatePanel==null || DaysPanel==null)return;
+        if(sender==Biennium && lists!=null && Biennium.SelectedItem is string b){ApplyLists(lists.At(b),true);Cards.Children.Clear();Health.Text="Search to load "+b;LoadLocal();}
         UpdateSyncLabel();
-        DatePanel.Visibility=DaysPanel.Visibility=Scope.SelectedIndex==1?Visibility.Visible:Visibility.Collapsed;
+        DatePanel.Visibility=DaysPanel.Visibility=Scope.SelectedIndex is 1 or 3?Visibility.Visible:Visibility.Collapsed;
     }
     private async Task Work(Func<CancellationToken,Task> action)
     {
         if(active!=null)return;
         using var token=new CancellationTokenSource();active=token;
-        PromptActions.IsEnabled=Prompt.IsEnabled=ScoreAllButton.IsEnabled=ExportNotesButton.IsEnabled=SetActions.IsEnabled=SearchButton.IsEnabled=Scope.IsEnabled=Biennium.IsEnabled=SyncButton.IsEnabled=ProfileButton.IsEnabled=ScoreButton.IsEnabled=false;StopButton.IsEnabled=true;
+        EverySet.IsEnabled=PromptActions.IsEnabled=Prompt.IsEnabled=ScoreAllButton.IsEnabled=ExportNotesButton.IsEnabled=SetActions.IsEnabled=SearchButton.IsEnabled=Scope.IsEnabled=Biennium.IsEnabled=SyncButton.IsEnabled=ProfileButton.IsEnabled=ScoreButton.IsEnabled=false;StopButton.IsEnabled=true;
         try {await action(token.Token);}
         catch(OperationCanceledException) when(token.IsCancellationRequested){Status.Text="Stopped.";}
         catch(Exception ex){Status.Text=ex.Message;Log.AppendText(ex.Message+Environment.NewLine);}
-        finally{active=null;PromptActions.IsEnabled=Prompt.IsEnabled=ScoreAllButton.IsEnabled=ExportNotesButton.IsEnabled=SetActions.IsEnabled=SearchButton.IsEnabled=Scope.IsEnabled=Biennium.IsEnabled=SyncButton.IsEnabled=ProfileButton.IsEnabled=ScoreButton.IsEnabled=true;StopButton.IsEnabled=false;}
+        finally{active=null;EverySet.IsEnabled=PromptActions.IsEnabled=Prompt.IsEnabled=ScoreAllButton.IsEnabled=ExportNotesButton.IsEnabled=SetActions.IsEnabled=SearchButton.IsEnabled=Scope.IsEnabled=Biennium.IsEnabled=SyncButton.IsEnabled=ProfileButton.IsEnabled=ScoreButton.IsEnabled=true;StopButton.IsEnabled=false;}
     }
     private void Stop(object sender,RoutedEventArgs e)=>active?.Cancel();
     private void UpdateSyncLabel(bool syncing=false)
@@ -282,14 +315,20 @@ public partial class MainWindow : Window
         }
         finally { stop.Cancel(); await producer; }
     }
-    private async void Sync(object sender,RoutedEventArgs e)=>await Work(SyncSelected);
+    private async void Sync(object sender,RoutedEventArgs e)=>await Work(async ct=>{await SyncSelected(ct);await SearchSelected(ct);});
     private async Task SyncSelected(CancellationToken ct)
     {
         var updates=reviewer.Archive.SyncAllAsync((string)Biennium.SelectedItem,ct);
         Log.Clear();
         UpdateSyncLabel(true);
         Status.Text=SyncButton.Content.ToString();
-        try { await foreach(var update in ReadInBackground(updates,ct)) Show(update); }
+        try {
+            int failures=0;
+            await foreach(var update in ReadInBackground(updates,ct)){Show(update);if(update.Kind=="warning")failures++;}
+            journal.Put(Period+"/sync","last",$"{Settings.PacificNow:g} PT • {failures} retrieval issues");
+            if(failures==0)journal.Put(Period+"/sync","success",Settings.PacificNow.ToString("g"));
+            await PullActivity(ct);
+        }
         finally { UpdateSyncLabel(); }
     }
     private async void SearchClick(object sender,RoutedEventArgs e)=>await Work(SearchSelected);
@@ -298,26 +337,8 @@ public partial class MainWindow : Window
         var profile=settings??throw new InvalidOperationException("Select a valid settings file.");
         string mode=modes[Scope.SelectedIndex];
         var query=new Search(mode,(string)Biennium.SelectedItem,DateOnly.FromDateTime(FromDate.SelectedDate??Settings.PacificNow),
-            mode=="hearings"?int.Parse(Days.Text):14,string.IsNullOrWhiteSpace(Bill.Text)?null:Bill.Text.Trim(),Browse.IsChecked==true,WatchOnly.IsChecked==true,IncludeIgnored:IncludeIgnored.IsChecked==true);
-        rows.Clear();resultSet=lists!.ActiveSet;Log.Clear();Status.Text="Searching…";
-        var scoringProfile=profile with{Prompt=Prompt.Text};
-        var saved=await Task.Run(()=>scoring.Scores.Load(query.Biennium,scoringProfile),ct);
-        var refresh=Stopwatch.StartNew();
-        await foreach(var u in ReadInBackground(reviewer.RunAsync(query,profile,ct),ct))
-        {
-            Show(u);
-            if(u.Result is {} row && (query.IncludeIgnored || !settings!.Blacklist.Contains(Settings.BillNumber(row.Document.BillId))))
-            {
-                var item=new BillRow(row);
-                item.Display(saved.GetValueOrDefault(ScoreStore.Key(row.Document)));
-                rows.Add(item);
-            }
-            if(refresh.ElapsedMilliseconds>=60)
-            {
-                await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.Background);
-                refresh.Restart();
-            }
-        }
+            mode is "hearings" or "executive"?int.Parse(Days.Text):14,string.IsNullOrWhiteSpace(Bill.Text)?null:Bill.Text.Trim(),Browse.IsChecked==true,WatchOnly.IsChecked==true,IncludeIgnored:IncludeIgnored.IsChecked==true);
+        await Populate(query,profile,ct);
     }
     private void Show(Update u)
     {
@@ -328,6 +349,7 @@ public partial class MainWindow : Window
     {
         if(Details==null)return;
         DisplayAssessment();
+        ShowAction();
         FullText.IsEnabled=Results.SelectedItem is Result;
         CopyButton.IsEnabled=FullText.IsEnabled && !copying;
         await RefreshDetails();
@@ -345,7 +367,7 @@ public partial class MainWindow : Window
         if(FullText.IsChecked!=true)
         {
             Details.Text=string.Join("\n\n",new[]{r.Document.BillId+" • "+r.Document.Name,r.Title}
-                .Concat(r.Hearings.Select(h=>$"{h.TimePacific} PT | {h.Committee} | {h.Room}\n{h.AgendaNote}"))
+                .Concat(r.Hearings.Select(h=>h.Summary))
                 .Concat(r.Hits.Select(h=>$"{h.Term}: …{h.Excerpt}…")));
             return;
         }
@@ -416,6 +438,7 @@ public partial class MainWindow : Window
     private void DisplayAssessment()
     {
         report=(Results.SelectedItem as BillRow)?.Review;
+        DisplaySections();
         AssessmentText.Text=report==null ? "" :
             $"{report.Assessment.Score}/100  •  {report.Assessment.Direction}  •  {report.Model}  •  {report.Created.ToLocalTime():g}\n\n"+
             report.Assessment.Rationale+"\n\n"+string.Join("\n\n",report.Assessment.Evidence.Select(e=>"“"+e+"”"));
@@ -453,8 +476,10 @@ public partial class MainWindow : Window
 
     private async Task Evaluate(BillRow row,Settings profile,CancellationToken ct)
     {
+        if(Blocked(row))throw new ArgumentException("Ignored bill. Restore it before scoring.");
         var saved=await scoring.ScoreAsync(row.Document,profile,Environment.GetEnvironmentVariable("OPENAI_API_KEY"),ct);
         row.Display(saved);
+        OnScored(row);
         if(ReferenceEquals(Results.SelectedItem,row))DisplayAssessment();
     }
 
@@ -487,6 +512,7 @@ public partial class MainWindow : Window
         if(!await ConfirmCost([row.Document],profile,null,ct))return;
         Status.Text="Requesting attention score…";
         await Evaluate(row,profile,ct);
+        Dashboard();
         Status.Text=$"{row.Document.BillId}: {row.Score}/100 • {row.Effect} saved.";
     });
 
@@ -496,7 +522,7 @@ public partial class MainWindow : Window
         string period=rows[0].Document.Biennium;
         var stored=await Task.Run(()=>scoring.Scores.Load(period,profile),ct);
         ApplyScores(stored);
-        var pending=ScoreStore.Pending(Results.Items.OfType<BillRow>(),profile,stored).Cast<BillRow>().ToArray();
+        var pending=ScoreStore.Pending(Results.Items.OfType<BillRow>().Where(r=>!Blocked(r)),profile,stored).Cast<BillRow>().ToArray();
         if(pending.Length==0){Status.Text="All eligible bills already have saved scores for this prompt and model.";return;}
         if(string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("OPENAI_API_KEY")))
             throw new InvalidOperationException("Set OPENAI_API_KEY before starting WALeg.");
@@ -516,6 +542,7 @@ public partial class MainWindow : Window
                 Show(new("warning",$"{row.Document.BillId}: {ex.Message}"));
             }
         }
+        Dashboard();
         Show(new("done",$"Saved {completed} assessments. Skipped {rows.Count-pending.Length}. Failed {failed}."));
     });
     private void SaveScore(object sender,RoutedEventArgs e)
