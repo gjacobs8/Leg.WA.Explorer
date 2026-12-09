@@ -10,9 +10,12 @@ public sealed record Search(string Mode, string Biennium, DateOnly From, int Day
 public sealed record Hearing(string TimePacific, string Committee, string Room, string AgendaNote, string AgendaBillId);
 public sealed record Document(string Biennium, string BillId, string Name, string Version, string Url, string Modified, string? Revision = null, string? Created = null)
 {
-    public string VersionLabel => string.IsNullOrWhiteSpace(Version) ? Name : $"{Version} ({Name})";
+    public string VersionLabel => string.IsNullOrWhiteSpace(Version) ? Name
+        : Version.Equals("Original Bill",StringComparison.OrdinalIgnoreCase) ? $"{Version} ({Name})"
+        : $"{BillId} — {Version} ({Name})";
     internal static IOrderedEnumerable<Document> LatestFirst(IEnumerable<Document> docs) => docs
         .OrderByDescending(d=>d.Created is {Length:>0} ? d.Created : d.Modified,StringComparer.Ordinal)
+        .ThenByDescending(d=>d.Name.EndsWith(".SL",StringComparison.OrdinalIgnoreCase))
         .ThenByDescending(d=>d.Name.EndsWith(".PL",StringComparison.OrdinalIgnoreCase))
         .ThenByDescending(d=>d.Modified,StringComparer.Ordinal).ThenByDescending(d=>d.Name,StringComparer.Ordinal)
         .ThenByDescending(d=>d.Revision,StringComparer.Ordinal);

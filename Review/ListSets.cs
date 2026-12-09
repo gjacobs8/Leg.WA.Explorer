@@ -90,12 +90,21 @@ public sealed record ListSettings(string ActiveSet,ListSet[] ListSets,string Pro
         }
         if(book.ListSets is not {Length:>0} || string.IsNullOrWhiteSpace(book.Model) || string.IsNullOrWhiteSpace(book.Prompt))
             throw new ArgumentException("Settings require a list set, prompt and model.");
-        if(book.SchemaVersion<2)
+        if(book.SchemaVersion<4)
         {
-            ListSet[] starters=[new("Gender",["gender", "gender identity", "gender expression", "biological sex", "transgender"],[],[]),
-                new("Sheriff",["sheriff", "sheriffs", "deputy sheriff", "county law enforcement"],[],[]),
-                new("Firearms / 2A",["firearm", "firearms", "ammunition", "concealed pistol license", "right to bear arms", "second amendment"],[],[])];
-            book=book with { SchemaVersion=2, ListSets=book.ListSets.Concat(starters.Where(s=>!book.ListSets.Any(old=>old.Name.Equals(s.Name,StringComparison.OrdinalIgnoreCase)))).ToArray() };
+            using var stream=typeof(ListSettings).Assembly.GetManifestResourceStream("WALeg.defaults.json")!;
+            var defaults=JsonSerializer.Deserialize<ListSettings>(stream,Settings.Json)!;
+            var builtins=defaults.ListSets.ToDictionary(s=>s.Name,StringComparer.OrdinalIgnoreCase);
+            if(book.SchemaVersion<2)
+            {
+                var starters=defaults.ListSets.Where(s=>s.Name is "Gender" or "Sheriff" or "Firearms / 2A");
+                var missing=starters.Where(s=>!book.ListSets.Any(old=>old.Name.Equals(s.Name,StringComparison.OrdinalIgnoreCase)));
+                book=book with { ListSets=book.ListSets.Concat(missing).ToArray() };
+            }
+            // The old generic prompt remains the fallback for custom profiles.
+            book=book with { SchemaVersion=4, ListSets=book.ListSets.Select(set=>
+                (set.Prompt??book.Prompt)==defaults.Prompt && builtins.TryGetValue(set.Name,out var builtin)
+                    ? set with {Prompt=builtin.Prompt} : set).ToArray() };
         }
         var normalized=book.ListSets.Select(s=>s.Normalize()).ToArray();
         if(normalized.Select(s=>s.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count()!=normalized.Length)

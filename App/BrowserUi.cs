@@ -8,7 +8,7 @@ using WALeg.Review;
 namespace WALeg.App;
 
 internal sealed record SearchRequest(Search Query, JsonElement Profile);
-internal sealed record ExportRequest(string SetName,Result[] Results);
+internal sealed record ExportRequest(string SetName,Result[] Results,string? NotedBiennium=null,JsonElement? Profile=null);
 internal sealed record ScoreRequest(string DocumentKey, JsonElement Profile);
 
 internal static class BrowserUi
@@ -32,6 +32,10 @@ internal static class BrowserUi
         });
         app.MapGet("/", () => Results.Content(page,"text/html; charset=utf-8"));
         app.MapGet("/defaults", () => new { settings, today = DateOnly.FromDateTime(Settings.PacificNow), biennia = Settings.Biennia(DateOnly.FromDateTime(Settings.PacificNow)) });
+        app.MapPost("/profile",(JsonElement profile)=>{
+            try { return Results.Ok(ListSettings.Parse(profile.GetRawText())); }
+            catch(Exception ex){return Results.BadRequest(ex.Message);}
+        });
         app.MapPost("/search", async (SearchRequest req, HttpContext ctx) => {
             ctx.Response.ContentType = "application/x-ndjson";
             var token = ctx.RequestAborted;
@@ -58,11 +62,12 @@ internal static class BrowserUi
             }
             catch (Exception e) when (!token.IsCancellationRequested) { await Emit(new { kind="error", message=e.Message }); }
         });
-        app.MapPost("/export",(ExportRequest req)=>{
+        app.MapPost("/export",async (ExportRequest req,CancellationToken ct)=>{
             string temp=Path.Combine(Path.GetTempPath(),"waleg-export-"+Guid.NewGuid());
             try
             {
-                string index=BillHtmlExport.Write(temp,req.Results,req.SetName);
+                string index=req.NotedBiennium is null ? BillHtmlExport.Write(temp,req.Results,req.SetName)
+                    : await BillHtmlExport.WriteNotedAsync(temp,reviewer,req.NotedBiennium,Settings.Parse(req.Profile?.GetRawText()??"{}"),ct);
                 using var bytes=new MemoryStream();
                 System.IO.Compression.ZipFile.CreateFromDirectory(Path.GetDirectoryName(index)!,bytes);
                 return Results.File(bytes.ToArray(),"application/zip","WALeg-HTML.zip");

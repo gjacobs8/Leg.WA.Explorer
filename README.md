@@ -60,7 +60,9 @@ Choose **Gender**, **Sheriff**, **Firearms / 2A**, **Local Government**, **Paren
 
 Right-click a result to **Add to Ignore list** or **Add to Watch list** for the active set. Classification applies to the bill number across revisions and selected biennia. Moving a bill to one list removes it from the opposite list in that set. Watch and ignore membership remains independent in each set. Bill notes are shared across sets, and selecting a set reruns the current search. Watched bills qualify even without a search term match. **Watched bills only** narrows results to just those numbers in the selected search scope. Sync still archives all eligible bills.
 
-After a search, click **Export HTML…** and choose a destination. A new folder contains **index.html** and a local detail page for each bill in each biennium. The index and detail pages link to the official Legislature bill summary. Each exported version links to its official text. The export includes the displayed results, matching excerpts and hearing notes. To share it, send the whole folder. The browser interface downloads the same report as a ZIP. Example CLI command:
+Choose **Export bills with notes…** to export the latest locally archived version of each annotated bill in the selected biennium, including ignored bills. The CLI equivalent is `WALeg.cmd export-notes --biennium 2025-26 --html Reports`. Each note appears on the HTML list and its bill page.
+
+After a search, click **Export results…** and choose a destination. A new folder contains **index.html** and a local detail page for each bill in each biennium. The index and detail pages link to the official Legislature bill summary. Each exported version links to its official text. The export includes the displayed results, matching excerpts and hearing notes. To share it, send the whole folder. The browser interface downloads the same report as a ZIP. Example CLI command:
 
 ```powershell
 .\WALeg.cmd archive --biennium 2025-26 --set "Local Government" --watch-only --html ".\Reports"
@@ -69,6 +71,8 @@ After a search, click **Export HTML…** and choose a destination. A new folder 
 ## WPF bill details and saved prompts
 
 Select a result to see its matched excerpts. Check **Read full text** to see that revision’s complete text. Uncheck it to restore the excerpts. **Copy bill to clipboard** copies the full text of the selected revision in either view.
+
+Each built-in set has an editable prompt in **Edit lists…**. Switching sets loads that prompt. Opening an older profile upgrades the original generic wording and keeps custom prompts. All built-in prompts ask for section references, supporting quotes and a 0–100 concern score.
 
 In **Concern score**, select a saved prompt from the dropdown or choose **New prompt**. Enter a name and text, then click **Save prompt**. Select a saved prompt, edit its text, and save under the same name to update it. A different name saves a separate copy. The editable text shown in the window is used when scoring. Named prompts are shared across desktop profiles in **%LOCALAPPDATA%/WALeg/prompts.json**; the settings profile supplies its own default.
 
@@ -82,7 +86,7 @@ Click **Send to OpenAI for score** on a specific result, or run the score comman
 .\WALeg.cmd score --biennium 2025-26 --bill 1386 --version 1386 --prompt "Assess fiscal exposure for a small Washington city." > HB1386-review.json
 ```
 
-To score a saved copy, add **--revision** followed by the exact revision ID printed in local search output. The assessment uses that archived text. Copy the version name from search output, such as **1386** or **5062-S**. The JSON report identifies the document, URL, prompt, model and review time. Use **Download assessment** in the UI or redirect CLI output to keep a copy. The API key belongs in the environment and is never written into the profile or report.
+To score a saved copy, add **--revision** followed by the exact archive revision ID in the search JSON (document.revision). The assessment uses that archived text. Copy the version name from search output, such as **1386** or **5062-S**. The JSON report identifies the document, URL, prompt, model and review time. Use **Download assessment** in the UI or redirect CLI output to keep a copy. The API key belongs in the environment and is never written into the profile or report.
 
 ## Reuse the DLL
 

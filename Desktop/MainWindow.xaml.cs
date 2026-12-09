@@ -159,6 +159,20 @@ public partial class MainWindow : Window
         catch(Exception ex){Status.Text=ex.Message;}
     }
 
+    private async void ExportNotes(object sender,RoutedEventArgs e)
+    {
+        if(active!=null || settings==null || Biennium.SelectedItem is not string period)return;
+        var picker=new OpenFolderDialog{Title=$"Export bills with notes from the {period} archive"};
+        if(picker.ShowDialog(this)!=true)return;
+        var profile=settings;
+        await Work(async ct=>{
+            Status.Text=$"Exporting {period} bills with notes…";
+            string path=await Task.Run(()=>BillHtmlExport.WriteNotedAsync(picker.FolderName,reviewer,period,profile,ct),ct);
+            Status.Text=$"Exported {path}";
+            Open(path);
+        });
+    }
+
     private void RefreshPrompts(string selected)
     {
         savedPrompts=promptStore.Read();
@@ -214,11 +228,11 @@ public partial class MainWindow : Window
     {
         if(active!=null)return;
         using var token=new CancellationTokenSource();active=token;
-        SetActions.IsEnabled=SearchButton.IsEnabled=Scope.IsEnabled=Biennium.IsEnabled=SyncButton.IsEnabled=ProfileButton.IsEnabled=ScoreButton.IsEnabled=false;StopButton.IsEnabled=true;
+        ExportNotesButton.IsEnabled=SetActions.IsEnabled=SearchButton.IsEnabled=Scope.IsEnabled=Biennium.IsEnabled=SyncButton.IsEnabled=ProfileButton.IsEnabled=ScoreButton.IsEnabled=false;StopButton.IsEnabled=true;
         try {await action(token.Token);}
         catch(OperationCanceledException) when(token.IsCancellationRequested){Status.Text="Stopped.";}
         catch(Exception ex){Status.Text=ex.Message;Log.AppendText(ex.Message+Environment.NewLine);}
-        finally{active=null;SetActions.IsEnabled=SearchButton.IsEnabled=Scope.IsEnabled=Biennium.IsEnabled=SyncButton.IsEnabled=ProfileButton.IsEnabled=ScoreButton.IsEnabled=true;StopButton.IsEnabled=false;}
+        finally{active=null;ExportNotesButton.IsEnabled=SetActions.IsEnabled=SearchButton.IsEnabled=Scope.IsEnabled=Biennium.IsEnabled=SyncButton.IsEnabled=ProfileButton.IsEnabled=ScoreButton.IsEnabled=true;StopButton.IsEnabled=false;}
     }
     private void Stop(object sender,RoutedEventArgs e)=>active?.Cancel();
     private void UpdateSyncLabel(bool syncing=false)
@@ -342,7 +356,7 @@ public partial class MainWindow : Window
             {
                 var oldText=await texts.ReadAsync(previous,CancellationToken.None);
                 var newText=await texts.ReadAsync(doc,CancellationToken.None);
-                html=await Task.Run(()=>BillMarkup.Changes(oldText,newText,previous.VersionLabel+" "+previous.Revision,doc.VersionLabel+" "+doc.Revision));
+                html=await Task.Run(()=>BillMarkup.Changes(oldText,newText,previous.VersionLabel,doc.VersionLabel));
             }
             var browser=new WebBrowser();
             var window=new Window{Title=doc.BillId+(previous==null?" — No earlier version • official bill markup":" — Changes since previous version"),

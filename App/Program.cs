@@ -12,6 +12,7 @@ internal static class Program
         WALeg — Washington bill review
         WALeg ui [--settings FILE]
         WALeg all [--biennium 2025-26] [--bill 1386] [--settings FILE] [--browse] [--json]
+        WALeg export-notes --html DIRECTORY [--biennium 2025-26] [--settings FILE]
         WALeg sync-all [--biennium 2025-26] [--json]
         WALeg archive [--biennium 2025-26] [--bill 1386] [--browse] [--settings FILE] [--json]
         WALeg hearings [--biennium 2025-26] [--from YYYY-MM-DD] [--days 14] [--bill 1386] [--settings FILE] [--browse] [--json]
@@ -33,7 +34,7 @@ internal static class Program
             string cmd = args.FirstOrDefault() ?? "ui";
             if (cmd is "help" or "--help" or "-h") { Console.WriteLine(Help); return 0; }
             string options = cmd switch {
-                "sync-all" => "biennium json", "ui" => "settings", "archive" => "settings biennium bill browse json", "hearings" => "settings biennium bill from days browse json",
+                "export-notes" => "biennium settings html", "sync-all" => "biennium json", "ui" => "settings", "archive" => "settings biennium bill browse json", "hearings" => "settings biennium bill from days browse json",
                 "all" => "settings biennium bill browse json", "score" => "settings biennium bill version prompt revision",
                 _ => throw new ArgumentException(Help) };
             if(cmd is "all" or "archive" or "hearings") options+=" set watch-only include-ignored html";
@@ -75,6 +76,12 @@ internal static class Program
             var scoring = new Scoring(http,texts);
             if (cmd == "ui") { await BrowserUi.Run(book,reviewer,scoring,stop.Token); return 0; }
             DateOnly today = DateOnly.FromDateTime(Settings.PacificNow);
+            if(cmd=="export-notes")
+            {
+                if(!opt.TryGetValue("html",out var folder))throw new ArgumentException("export-notes requires --html DIRECTORY.");
+                Console.WriteLine(await BillHtmlExport.WriteNotedAsync(folder,reviewer,opt.GetValueOrDefault("biennium",Settings.Biennia(today)[0]),settings,stop.Token));
+                return 0;
+            }
             var query = new Search(cmd == "score" ? (opt.ContainsKey("revision") ? "archive" : "all") : cmd,opt.GetValueOrDefault("biennium",Settings.Biennia(today)[0]),
                 opt.TryGetValue("from",out var date) ? DateOnly.ParseExact(date,"yyyy-MM-dd") : today,
                 opt.TryGetValue("days",out var days) ? int.Parse(days) : 14,opt.GetValueOrDefault("bill"),cmd=="score" || opt.ContainsKey("browse"),opt.ContainsKey("watch-only"),opt.GetValueOrDefault("revision"),opt.ContainsKey("include-ignored"),opt.GetValueOrDefault("version"));
@@ -99,8 +106,7 @@ internal static class Program
                 else if (u.Result is {} r)
                 {
                     if(r.Note.Length>0) Console.WriteLine($"Note: {r.Note}");
-                    Console.WriteLine($"{r.Document.BillId} | {r.Document.Biennium} | {r.Document.Version} | version {r.Document.Name}\n{r.Document.Url}");
-                    if (r.Document.Revision!=null) Console.WriteLine($"  Revision: {r.Document.Revision}");
+                    Console.WriteLine($"{r.Document.BillId} | {r.Document.Biennium} | {r.Document.VersionLabel}\n{r.Document.Url}");
                     if (r.Title.Length > 0) Console.WriteLine(r.Title);
                     foreach (var hit in r.Hits) Console.WriteLine($"  {hit.Term}: {hit.Excerpt}");
                     foreach (var h in r.Hearings) Console.WriteLine($"  {h.TimePacific} PT | {h.Committee} | {h.Room} | {h.AgendaNote}");

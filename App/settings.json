@@ -12,7 +12,7 @@
       ],
       "ignoreList": [],
       "watchList": [],
-      "prompt": "Rate how much attention this bill warrants for a Washington city councilmember. Consider local costs, unfunded mandates, taxes, fees, permitting delays and effects on municipal authority. Explain who is affected, distinguish added or removed language, and identify uncertainty. Use 0 for minimal concern and 100 for highest concern."
+      "prompt": "Brief a Snohomish city councilmember on the most consequential change for residents, local businesses or city services. Identify who gains or loses authority, who pays, what deadlines apply and the first question council should ask. Score concern from 0 to 100. Use 0 for no relevant change, 50 for a material impact needing review and 90 or higher for a severe, well-supported impact. Weigh benefits and mitigating provisions. Cite sections and short quotes, flag uncertain amendments and avoid inferring impacts from keywords alone."
     },
     {
       "name": "Local Government",
@@ -24,7 +24,7 @@
       ],
       "ignoreList": [],
       "watchList": [],
-      "prompt": "Rate how much attention this bill warrants for a Washington city councilmember. Consider local costs, unfunded mandates, taxes, fees, permitting delays and effects on municipal authority. Explain who is affected, distinguish added or removed language, and identify uncertainty. Use 0 for minimal concern and 100 for highest concern."
+      "prompt": "Assess effects on Snohomish as a Washington city. Separate city duties from county and state duties. Identify preemption of local decisions, new mandates, funding gaps, permit deadlines, infrastructure or staffing impacts and penalties. Check population thresholds and exemptions. Name the first action the city may need to take. Score concern from 0 to 100. Use 0 for no relevant change, 50 for a material impact needing review and 90 or higher for a severe, well-supported impact. Weigh benefits and mitigating provisions. Cite sections and short quotes, flag uncertain amendments and avoid inferring impacts from keywords alone."
     },
     {
       "name": "Parental Rights",
@@ -35,7 +35,7 @@
       ],
       "ignoreList": [],
       "watchList": [],
-      "prompt": "Rate how much attention this bill warrants for a Washington city councilmember. Consider local costs, unfunded mandates, taxes, fees, permitting delays and effects on municipal authority. Explain who is affected, distinguish added or removed language, and identify uncertainty. Use 0 for minimal concern and 100 for highest concern."
+      "prompt": "Examine how the bill affects parents, guardians and minors. Identify who may decide, who receives notice, when consent is required and who can access records. Check age limits, school and health settings, safety exceptions, confidentiality, review rights and remedies. Explain one practical consequence for a family. Score concern from 0 to 100. Use 0 for no relevant change, 50 for a material impact needing review and 90 or higher for a severe, well-supported impact. Weigh benefits and mitigating provisions. Cite sections and short quotes, flag uncertain amendments and avoid inferring impacts from keywords alone."
     },
     {
       "name": "Taxes",
@@ -47,7 +47,7 @@
       ],
       "ignoreList": [],
       "watchList": [],
-      "prompt": "Rate how much attention this bill warrants for a Washington city councilmember. Consider local costs, unfunded mandates, taxes, fees, permitting delays and effects on municipal authority. Explain who is affected, distinguish added or removed language, and identify uncertainty. Use 0 for minimal concern and 100 for highest concern."
+      "prompt": "Identify the tax, fee, levy, credit or exemption affected. Explain who pays, who collects, what changes in the rate or tax base, whether voter approval is required, and when the change starts or expires. Separate local revenue effects from household and business costs. Calculate an example only if the bill supplies the necessary figures. Score concern from 0 to 100. Use 0 for no relevant change, 50 for a material impact needing review and 90 or higher for a severe, well-supported impact. Weigh benefits and mitigating provisions. Cite sections and short quotes, flag uncertain amendments and avoid inferring impacts from keywords alone."
     },
     {
       "name": "Gender",
@@ -60,7 +60,7 @@
       ],
       "ignoreList": [],
       "watchList": [],
-      "prompt": "Rate how much attention this bill warrants for a Washington city councilmember. Consider local costs, unfunded mandates, taxes, fees, permitting delays and effects on municipal authority. Explain who is affected, distinguish added or removed language, and identify uncertainty. Use 0 for minimal concern and 100 for highest concern."
+      "prompt": "Identify any changes to definitions of sex or gender, eligibility rules, privacy protections and equal access. Explain which people and institutions are covered, including any school, athletics, workplace or public facility provisions. Identify exceptions, enforcement, remedies and potential competing interests. Avoid assuming that a reference to gender creates a new obligation. Score concern from 0 to 100. Use 0 for no relevant change, 50 for a material impact needing review and 90 or higher for a severe, well-supported impact. Weigh benefits and mitigating provisions. Cite sections and short quotes, flag uncertain amendments and avoid inferring impacts from keywords alone."
     },
     {
       "name": "Sheriff",
@@ -72,7 +72,7 @@
       ],
       "ignoreList": [],
       "watchList": [],
-      "prompt": "Rate how much attention this bill warrants for a Washington city councilmember. Consider local costs, unfunded mandates, taxes, fees, permitting delays and effects on municipal authority. Explain who is affected, distinguish added or removed language, and identify uncertainty. Use 0 for minimal concern and 100 for highest concern."
+      "prompt": "Assess the impact on elected county sheriffs, deputies, jail administration and city police contracts. Identify changes to authority, qualifications, oversight, liability, reporting, staffing and costs. Distinguish county duties from municipal duties and explain any effect on local accountability or service levels. Score concern from 0 to 100. Use 0 for no relevant change, 50 for a material impact needing review and 90 or higher for a severe, well-supported impact. Weigh benefits and mitigating provisions. Cite sections and short quotes, flag uncertain amendments and avoid inferring impacts from keywords alone."
     },
     {
       "name": "Firearms / 2A",
@@ -86,10 +86,10 @@
       ],
       "ignoreList": [],
       "watchList": [],
-      "prompt": "Rate how much attention this bill warrants for a Washington city councilmember. Consider local costs, unfunded mandates, taxes, fees, permitting delays and effects on municipal authority. Explain who is affected, distinguish added or removed language, and identify uncertainty. Use 0 for minimal concern and 100 for highest concern."
+      "prompt": "Review the bill as a Washington firearms policy proposal. Identify changes to legal rights, restrictions, permitting, fees, exemptions, penalties, due process and appeal rights. Explain impacts on lawful owners, businesses and local agencies. Flag Second Amendment and Washington constitutional questions for counsel, distinguishing potential concerns from settled conclusions. Score concern from 0 to 100. Use 0 for no relevant change, 50 for a material impact needing review and 90 or higher for a severe, well-supported impact. Weigh benefits and mitigating provisions. Cite sections and short quotes, flag uncertain amendments and avoid inferring impacts from keywords alone."
     }
   ],
   "prompt": "Rate how much attention this bill warrants for a Washington city councilmember. Consider local costs, unfunded mandates, taxes, fees, permitting delays and effects on municipal authority. Explain who is affected, distinguish added or removed language, and identify uncertainty. Use 0 for minimal concern and 100 for highest concern.",
   "model": "gpt-4.1-mini",
-  "schemaVersion": 3
+  "schemaVersion": 4
 }

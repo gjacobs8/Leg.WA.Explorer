@@ -31,7 +31,7 @@ article h3{margin:0;font:600 22px Georgia,serif}article p{margin:6px 0 10px}a{co
 <p id="profileStatus" role="status"></p></details>
 <div class="opts"><label><input id="browse" type="checkbox"> Include bills without a search term match</label> <label><input id="watchOnly" type="checkbox"> Watched bills only</label></div>
 <div class="actions"><button class="primary" id="search" disabled>Search bills</button><button id="sync" disabled>Sync bills</button><button id="cancel" hidden>Stop</button></div></section>
-<div class="resultsHead"><h2>Results</h2><button id="export" disabled>Export HTML</button><span id="status" role="status">Choose a scope and search.</span></div><div id="warnings" role="alert"></div><div id="results"></div></main>
+<div class="resultsHead"><h2>Results</h2><button id="export" disabled>Export results</button><button id="exportNotes" disabled>Export bills with notes</button><span id="status" role="status">Choose a scope and search.</span></div><div id="warnings" role="alert"></div><div id="results"></div></main>
 <script>
 const el=id=>document.getElementById(id);
 let mode='archive', defaults, controller;
@@ -59,15 +59,17 @@ el('newSet').onclick=()=>{const name=window.prompt('New set name')?.trim();if(!n
  if(book.listSets.some(s=>s.name.toLowerCase()===name.toLowerCase())){el('profileStatus').textContent='Name already exists.';return;}
  profile();book.listSets.push({name,searchTerms:[],ignoreList:[],watchList:[]});book.activeSet=name;showSet();run(mode);
 };
-el('export').onclick=async()=>{try{
- const r=await post('/export',{setName:exportSet,results:exportRows});if(!r.ok)throw Error(await r.text());
+el('export').onclick=()=>exportBills(false);
+el('exportNotes').onclick=()=>exportBills(true);
+async function exportBills(noted){try{
+ const r=await post('/export',noted?{setName:'',results:[],notedBiennium:el('bien').value,profile:profile()}:{setName:exportSet,results:exportRows});if(!r.ok)throw Error(await r.text());
  const a=document.createElement('a'),url=URL.createObjectURL(await r.blob());a.href=url;a.download='WALeg-HTML.zip';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 }catch(e){el('status').textContent=e.message;}};
 function download(name,obj){
  const a=document.createElement('a'),url=URL.createObjectURL(new Blob([JSON.stringify(obj,null,2)],{type:'application/json'}));
  a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
-el('load').onchange=async e=>{try{const file=e.target.files[0];if(file){setProfile(JSON.parse(await file.text()));el('profileStatus').textContent='Loaded '+file.name;}}catch(err){el('profileStatus').textContent=err.message;}};
+el('load').onchange=async e=>{try{const file=e.target.files[0];if(file){const response=await post('/profile',JSON.parse(await file.text()));if(!response.ok)throw Error(await response.text());setProfile(await response.json());el('profileStatus').textContent='Loaded '+file.name;}}catch(err){el('profileStatus').textContent=err.message;}};
 el('save').onclick=()=>download('waleg-settings.json',profile());
 el('reset').onclick=()=>{setProfile(defaults.settings);el('profileStatus').textContent='Startup settings restored.';};
 document.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>{
@@ -78,7 +80,7 @@ function child(parent,tag,text){const n=document.createElement(tag);n.textConten
 function result(u){
  exportRows.push(u.result);el('export').disabled=false;
  const row=u.result,d=row.document,a=child(el('results'),'article','');
- if(row.note)child(a,'strong',row.note);child(a,'h3',d.billId+' · '+d.version);if(row.title)child(a,'p',row.title);child(a,'small',d.biennium+'  /  Document '+d.name+(d.revision?'  /  Revision '+d.revision:''));
+ if(row.note)child(a,'strong',row.note);child(a,'h3',d.billId+' · '+d.versionLabel);if(row.title)child(a,'p',row.title);child(a,'small',d.biennium);
  for(const h of row.hearings){child(a,'p',h.timePacific.replace('T',' ')+' PT · '+h.committee+' · '+h.room);child(a,'p',h.agendaNote);}
  for(const hit of row.hits)child(a,'p',hit.term+' — …'+hit.excerpt+'…');
  const actions=child(a,'div','');actions.className='resultActions';
@@ -121,5 +123,5 @@ async function run(scope){
   }
  }catch(err){el('status').textContent=err.name==='AbortError'?'Stopped.':err.message;}finally{el('sets').disabled=el('newSet').disabled=el('load').disabled=el('reset').disabled=false;document.querySelectorAll('[data-mode]').forEach(b=>b.disabled=false);el('bien').disabled=el('sync').disabled=false;updateSyncLabel();el('search').disabled=false;el('cancel').hidden=true;}
 };
-fetch('/defaults').then(r=>r.json()).then(d=>{defaults=d;setProfile(d.settings);for(const value of d.biennia)el('bien').add(new Option(value,value));el('from').value=d.today;updateSyncLabel();el('sync').disabled=false;el('search').disabled=false;}).catch(e=>el('status').textContent=e.message);
+fetch('/defaults').then(r=>r.json()).then(d=>{defaults=d;setProfile(d.settings);for(const value of d.biennia)el('bien').add(new Option(value,value));el('from').value=d.today;el('exportNotes').disabled=false;updateSyncLabel();el('sync').disabled=false;el('search').disabled=false;}).catch(e=>el('status').textContent=e.message);
 </script></body></html>

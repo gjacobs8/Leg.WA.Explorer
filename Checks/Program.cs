@@ -82,6 +82,12 @@ try
     Check(archive.Count(u=>u.Result!=null)==3 && archive.Any(u=>u.Result?.Document.BillId=="HB 1999"),"offline non-prefiled bill and blacklisted bill");
     Check((await Run("prefiled",s,"2023-24")).All(u=>u.Result==null),"full sync preserves prefiled membership");
     Check((await Run("archive",s with{Whitelist=[]})).Count(u=>u.Result!=null)==1,"other biennium retained");
+    using var defaultsStream=typeof(ListSettings).Assembly.GetManifestResourceStream("WALeg.defaults.json")!;
+    var defaults=System.Text.Json.JsonSerializer.Deserialize<ListSettings>(defaultsStream,Settings.Json)!;
+    Check(defaults.ListSets.Select(set=>defaults.For(set.Name).Prompt).Distinct().Count()==7,"seven distinct review prompts");
+    var older=defaults with {SchemaVersion=3,ListSets=defaults.ListSets.Select(set=>set with {Prompt=set.Name=="Sheriff"?"Custom county review":defaults.Prompt}).ToArray()};
+    var upgraded=ListSettings.Parse(System.Text.Json.JsonSerializer.Serialize(older,Settings.Json));
+    Check(upgraded.For("Taxes").Prompt==defaults.For("Taxes").Prompt && upgraded.For("Sheriff").Prompt=="Custom county review","upgrade only the old generic rubric");
     var legacy=ListSettings.Parse("""{"whitelist":["Tax fee"],"blacklist":["HB 1234"],"prompt":"Review","model":"test"}""");
     var taxes=legacy.WithSet(null,new("Taxes",["never matches"],[],["HB 1386","1386"]));
     Check(taxes.Find("Default").IgnoreList.SequenceEqual(["1234"]) && taxes.Find("Taxes").WatchList.SequenceEqual(["1386"]),"separate sets and legacy format");
@@ -112,7 +118,14 @@ try
     string indexHtml=File.ReadAllText(page);
     string detail=File.ReadAllText(Path.Combine(Path.GetDirectoryName(page)!,"2025-26-1386.html"));
     Check(indexHtml.Contains("BillNumber=1386&amp;Year=2025") && indexHtml.Contains("2025-26-1386.html") &&
-        detail.Contains("A &lt; B &amp; C") && versions.All(v=>detail.Contains(v.Revision!)),"HTML index, official link, encoded text and grouped revisions");
+        detail.Contains("A &lt; B &amp; C") && versions.All(v=>!detail.Contains(v.Revision!)),"HTML index, official link, encoded text and grouped revisions");
+    var notedProfile=restored.For("Sheriff") with {Blacklist=["1386"],Whitelist=["never matches"],Notes=new(){["1386"]="Good <proposal> & costs"}};
+    string notedPage=await BillHtmlExport.WriteNotedAsync(tmp,review,"2023-24",notedProfile,default);
+    var notedList=File.ReadAllText(notedPage);
+    Check(notedList.Contains("Good &lt;proposal&gt; &amp; costs") && notedList.Contains("2023-24-1386.html") && !notedList.Contains("1999.html"),"annotated export includes ignored bill across sets and escapes notes");
+    var notedDetail=File.ReadAllText(Path.Combine(Path.GetDirectoryName(notedPage)!,"2023-24-1386.html"));
+    Check(notedDetail.Contains("Good &lt;proposal&gt; &amp; costs"),"notes on exported detail page");
+    Check((doc with{BillId="2SHB 1217",Name="1217-S2",Version="Second Substitute"}).VersionLabel=="2SHB 1217 — Second Substitute (1217-S2)","legislative version identifier and label");
     var cold=await Run("archive",s with{Whitelist=["Revised tax"]},"2023-24");
     var warm=await Run("archive",s with{Whitelist=["Revised tax"]},"2023-24");
     string Matches(List<Update> events)=>System.Text.Json.JsonSerializer.Serialize(events.Where(u=>u.Result!=null).Select(u=>u.Result));

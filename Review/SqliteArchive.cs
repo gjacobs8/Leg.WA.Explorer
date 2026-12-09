@@ -144,7 +144,7 @@ internal sealed class SqliteArchive : IDisposable
             WITH candidates AS ({candidates}), ranked AS (
               SELECT id,row_number() OVER (PARTITION BY number ORDER BY
                 coalesce(nullif(json_extract(document,'$.Created'),''),json_extract(document,'$.Modified')) DESC,
-                (json_extract(document,'$.Name') LIKE '%.PL') DESC,json_extract(document,'$.Modified') DESC,
+                (json_extract(document,'$.Name') LIKE '%.SL') DESC,(json_extract(document,'$.Name') LIKE '%.PL') DESC,json_extract(document,'$.Modified') DESC,
                 json_extract(document,'$.Name') DESC,revision DESC) AS position
               FROM versions WHERE ($only IS NULL OR number=$only) AND ($revision IS NULL OR revision=$revision))
 

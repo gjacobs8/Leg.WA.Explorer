@@ -10,9 +10,26 @@ public static class BillHtmlExport
     private static string Link(string url,string text)=>$"<a href=\"{E(url)}\">{E(text)}</a>";
     private static string Page(string title,string contents)=>$$"""
         <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{{E(title)}}</title>
-        <style>body{margin:2rem auto;max-width:64rem;padding:0 1rem;font:1rem/1.55 system-ui;color:#193c34}a{color:#135e50}article,li{margin:1rem 0}article{border-top:1px solid #ccd5cd}h1,h2{line-height:1.2}blockquote{margin:0 0 1rem 1rem;white-space:pre-wrap}</style></head>
+        <style>body{margin:2rem auto;max-width:64rem;padding:0 1rem;font:1rem/1.55 system-ui;color:#193c34}a{color:#135e50}article,li{margin:1rem 0}article{border-top:1px solid #ccd5cd}h1,h2{line-height:1.2}.note{white-space:pre-wrap;overflow-wrap:anywhere}blockquote{margin:0 0 1rem 1rem;white-space:pre-wrap}</style></head>
         <body><main><h1>{{E(title)}}</h1>{{contents}}</main></body></html>
         """;
+
+    public static async Task<string> WriteNotedAsync(string parent,Reviewer reviewer,string biennium,Settings profile,CancellationToken ct)
+    {
+        var numbers=profile.Notes.Where(p=>!string.IsNullOrWhiteSpace(p.Value)).Select(p=>p.Key).ToArray();
+        if(numbers.Length==0)throw new InvalidOperationException("No bill notes in the selected settings file.");
+        var filter=profile with{Whitelist=[],WatchList=numbers};
+        var query=new Search("archive",biennium,default,WatchOnly:true,IncludeIgnored:true);
+        var results=new List<Result>();
+        await foreach(var update in reviewer.RunAsync(query,filter,ct))
+        {
+            if(update.Kind=="warning")throw new InvalidOperationException(update.Message);
+            if(update.Result is {} row)results.Add(row);
+        }
+        if(results.Count==0)throw new InvalidOperationException($"No archived bills with notes for {biennium}.");
+        ct.ThrowIfCancellationRequested();
+        return Write(parent,results,$"Bills with notes · {biennium}");
+    }
 
     public static string Write(string parent,IEnumerable<Result> results,string setName)
     {
@@ -33,14 +50,15 @@ public static class BillHtmlExport
                 string official=Link($"https://app.leg.wa.gov/billsummary/?BillNumber={num}&Year={biennium[..4]}","Official bill page");
                 var first=group.First();
                 string title=$"{first.Document.BillId} ({biennium})";
-                list.Append($"<li>{Link(file,title)} — {E(first.Title)} · {official}</li>");
+                list.Append($"<li>{Link(file,title)} — {E(first.Title)} · {E(first.Document.VersionLabel)} · {official}");
+                if(!string.IsNullOrWhiteSpace(first.Note))list.Append($"<div class='note'><strong>Note</strong> {E(first.Note)}</div>");
+                list.Append("</li>");
                 var body=new StringBuilder($"<p>{Link("index.html","Back to bill list")} · {official}</p>");
                 foreach(var r in group)
                 {
                     var d=r.Document;
-                    body.Append($"<article><h2>{E(d.Version)} · {E(d.Name)}</h2><p>{E(r.Title)}</p>");
-                    if(r.Note.Length>0) body.Append($"<p>Note: {E(r.Note)}</p>");
-                    if(d.Revision!=null) body.Append($"<p>Archived revision {E(d.Revision)}</p>");
+                    body.Append($"<article><h2>{E(d.VersionLabel)}</h2><p>{E(r.Title)}</p>");
+                    if(!string.IsNullOrWhiteSpace(r.Note)) body.Append($"<p class='note'><strong>Note</strong> {E(r.Note)}</p>");
                     body.Append(Link(BillText.OfficialUri(d.Url).AbsoluteUri,"Official text for this version"));
                     foreach(var h in r.Hearings)body.Append($"<p>{E(h.TimePacific)} PT · {E(h.Committee)} · {E(h.Room)}<br>{E(h.AgendaNote)}</p>");
                     foreach(var hit in r.Hits)body.Append($"<p><strong>{E(hit.Term)}</strong></p><blockquote>{E(hit.Excerpt)}</blockquote>");
