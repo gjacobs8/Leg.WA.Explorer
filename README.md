@@ -8,6 +8,10 @@ WALeg searches Washington Legislature bill text in a native Windows WPF desktop 
 2. Extract the ZIP and open **run/WALeg.Desktop.exe** on 64-bit Windows. **WALeg-Desktop.cmd** launches the same app. In Visual Studio open **WALeg.sln** and choose **Desktop** as the startup project. **WALeg-UI.cmd** still opens the browser interface.
 3. At startup choose the legislative year and search set. Check **Get latest bills before starting?** to sync the selected biennium before searching. Use **Select settings…** to open another profile.
 
+## Automatic file repair
+
+The first local search after upgrading checks indexed text files for the selected biennium. When a revision is missing, WALeg reconstructs its text from saved HTML or the corresponding SQLite row. If needed, it requests the official document and checks its SHA-256 hash against the archive entry. Full-text view can restore missing HTML on demand. Sync repairs matching documents in the original revision folder. If the Legislature has replaced the original, WALeg preserves the historical record and saves changed documents as new revisions during sync. An incomplete index retries after 15 minutes on a subsequent search or on the next sync.
+
 ## Local bill versions
 
 The default folder on Windows is **%LOCALAPPDATA%/WALeg/Bills**. **Open Bills folder** opens it in Explorer. Set **WALEG_BILLS_DIR** to an absolute directory before launching to choose a different location for all three interfaces.

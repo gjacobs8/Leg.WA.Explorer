@@ -78,10 +78,10 @@ internal sealed class ArchiveSearchCache
     {
         string? body=null;
         var file=doc.Revision==null ? texts.OnlineTextFile(doc) : texts.ArchivedTextFile(doc);
-        if(doc.Revision==null && !file.Exists)
+        if(!file.Exists)
         {
             body=await texts.ReadAsync(doc,ct).ConfigureAwait(false);
-            file.Refresh();
+            file=doc.Revision==null ? texts.OnlineTextFile(doc) : texts.ArchivedTextFile(doc);
         }
         string source=doc.Revision ?? file.Name;
         string key=$"{doc.BillId}/{source}/{file.Length}/{file.LastWriteTimeUtc.Ticks}";

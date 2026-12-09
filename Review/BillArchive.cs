@@ -19,10 +19,12 @@ public sealed class BillArchive(LegislatureClient api, BillText texts)
     private string IndexPath => Path.Combine(Root,"index.json");
     private static readonly XNamespace N = LegislatureClient.Namespace;
     private static string Field(XElement e, string name) => ((string?)e.Element(N + name) ?? "").Trim();
-    private async Task<ArchiveIndex> ReadIndex(CancellationToken ct)
+    private Task<ArchiveIndex> ReadIndex(CancellationToken ct) => ReadIndexFile(Root,ct);
+    internal static async Task<ArchiveIndex> ReadIndexFile(string root,CancellationToken ct)
     {
-        if (!File.Exists(IndexPath)) return new(default, [], [], []);
-        using var stream=new FileStream(IndexPath,FileMode.Open,FileAccess.Read,FileShare.ReadWrite | FileShare.Delete);
+        string path=Path.Combine(root,"index.json");
+        if (!File.Exists(path)) return new(default, [], [], []);
+        using var stream=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.ReadWrite | FileShare.Delete);
         return await JsonSerializer.DeserializeAsync<ArchiveIndex>(stream,Settings.Json,ct)
             ?? throw new InvalidDataException("Invalid archive index.");
     }
@@ -151,7 +153,10 @@ public sealed class BillArchive(LegislatureClient api, BillText texts)
         {
             using var db = new SqliteArchive(Root,period);
             await foreach (var update in db.Refresh(texts,_=>Task.FromResult(updated),ct))
+            {
+                if(update.Kind=="warning")errors++;
                 yield return update;
+            }
         }
         string scope=catalog==null ? $"{current.Count} currently prefiled, {tracked.Count} tracked" : $"{biennium}: {catalog.Count} bills checked";
         yield return new("done",$"{scope}, {added} new revisions, {errors} retrieval issues.");
@@ -160,7 +165,8 @@ public sealed class BillArchive(LegislatureClient api, BillText texts)
     private async Task<bool> SaveRevision(Document doc,List<ArchiveEntry> entries,bool fromFullSync,CancellationToken ct)
     {
         var last=entries.LastOrDefault(e=>e.Doc.Biennium==doc.Biennium && e.Doc.BillId==doc.BillId && e.Doc.Name==doc.Name);
-        bool intact=last!=null && File.Exists(texts.SnapshotFile(last.Doc,"bill.txt")) && File.Exists(texts.SnapshotFile(last.Doc,"bill.html"));
+        bool intact=last!=null && File.Exists(texts.SnapshotFile(last.Doc,"bill.txt")) &&
+            File.Exists(texts.SnapshotFile(last.Doc,"bill.html")) && File.Exists(texts.SnapshotFile(last.Doc,"metadata.json"));
         using var req=new HttpRequestMessage(HttpMethod.Get,BillText.OfficialUri(doc.Url));
         if(intact && last!.ETag!=null && last.Doc.Url==doc.Url && last.Doc.Modified==doc.Modified)
             req.Headers.TryAddWithoutValidation("If-None-Match",last.ETag);
@@ -170,8 +176,9 @@ public sealed class BillArchive(LegislatureClient api, BillText texts)
         string html=await response.Content.ReadAsStringAsync(ct);
         string hash=Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(html)));
         string? tag=response.Headers.ETag?.ToString();
-        if(last!=null && hash==last.Hash && doc==last.Doc with { Revision=null,Created=doc.Created } && intact)
+        if(last!=null && hash==last.Hash && doc==last.Doc with { Revision=null,Created=doc.Created })
         {
+            if(!intact) await texts.RepairAsync(last,ct,html);
             if(last.ETag!=tag) entries[entries.LastIndexOf(last)]=last with{ETag=tag};
             return false;
         }

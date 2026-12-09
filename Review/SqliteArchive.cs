@@ -40,6 +40,21 @@ internal sealed class SqliteArchive : IDisposable
         catch { connection.Dispose(); throw; }
     }
 
+    internal static string? CachedBody(string root,Document doc)
+    {
+        string path=Path.Combine(root,"search-sqlite",doc.Biennium+".sqlite3");
+        if(!File.Exists(path))return null;
+        using var db=new SqliteConnection(new SqliteConnectionStringBuilder {
+            DataSource=path,Mode=SqliteOpenMode.ReadOnly,Pooling=false
+        }.ToString());
+        db.Open();
+        using var cmd=db.CreateCommand();
+        cmd.CommandText="SELECT body FROM versions WHERE revision=$revision AND number=$number";
+        cmd.Parameters.AddWithValue("$revision",doc.Revision!);
+        cmd.Parameters.AddWithValue("$number",Settings.BillNumber(doc.BillId));
+        return cmd.ExecuteScalar() as string;
+    }
+
     public void Dispose() => connection.Dispose();
 
     private SqliteCommand Command(string sql, SqliteTransaction? tx = null)
@@ -61,8 +76,16 @@ internal sealed class SqliteArchive : IDisposable
         [EnumeratorCancellation] CancellationToken ct)
     {
         var manifest = new FileInfo(Path.Combine(texts.ArchiveRoot, "index.json"));
-        string stamp = $"{manifest.LastWriteTimeUtc.Ticks}:{manifest.Length}";
+        // Check previously indexed snapshots once after upgrading to archive repair.
+        string stamp = $"repair1:{manifest.LastWriteTimeUtc.Ticks}:{manifest.Length}";
         if (Current(stamp)) yield break;
+        using var pending=Command("SELECT stamp FROM state WHERE id=2");
+        if(pending.ExecuteScalar() is string retry && retry.StartsWith(stamp+"|",StringComparison.Ordinal)
+            && long.TryParse(retry.Split('|')[1],out long until) && DateTime.UtcNow.Ticks<until)
+        {
+            yield return new("warning","Some archived revisions could not be recovered. WALeg will retry in 15 minutes or on the next sync.");
+            yield break;
+        }
         yield return new("progress", $"Updating the SQLite search index for {biennium}…");
         using var tx = connection.BeginTransaction();
         if (Current(stamp, tx)) yield break;
@@ -95,14 +118,22 @@ internal sealed class SqliteArchive : IDisposable
         {
             ct.ThrowIfCancellationRequested();
             var doc = entries[i].Doc;
-            if (known.Contains(doc.Revision!)) continue;
+            bool indexed=known.Contains(doc.Revision!);
             string body = "", error = "";
-            try { body = await texts.ReadAsync(doc,ct).ConfigureAwait(false); }
+            bool missing=!texts.ArchivedTextFile(doc).Exists;
+            if(indexed && !missing)continue;
+            if(missing)yield return new("progress",$"Restoring {doc.BillId} ({doc.Name})…");
+            try
+            {
+                if(missing)await texts.RepairAsync(entries[i],ct).ConfigureAwait(false);
+                if(indexed)continue;
+                body = await texts.ReadAsync(doc,ct).ConfigureAwait(false);
+            }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { error = ex.Message; }
             if (error.Length != 0)
             {
                 failures++;
-                yield return new("warning", $"{doc.BillId} {doc.Revision}: {error}");
+                yield return new("warning", $"{doc.BillId} ({doc.Name}): {error}");
                 continue;
             }
             insert.Parameters["$revision"].Value = doc.Revision!;
@@ -129,6 +160,9 @@ internal sealed class SqliteArchive : IDisposable
         using var finish = Command("INSERT OR REPLACE INTO state VALUES(1,$stamp)",tx);
         finish.Parameters.AddWithValue("$stamp", failures==0 ? stamp : "");
         finish.ExecuteNonQuery();
+        using var schedule=Command("INSERT OR REPLACE INTO state VALUES(2,$retry)",tx);
+        schedule.Parameters.AddWithValue("$retry",failures==0 ? "" : $"{stamp}|{DateTime.UtcNow.AddMinutes(15).Ticks}");
+        schedule.ExecuteNonQuery();
         ct.ThrowIfCancellationRequested();
         tx.Commit();
     }

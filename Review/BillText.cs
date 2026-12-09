@@ -2,6 +2,7 @@ using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
+using System.Text.Json;
 
 namespace WALeg.Review;
 
@@ -41,25 +42,84 @@ public sealed class BillText(HttpClient http, string cache, string? archiveRoot 
         return new FileInfo(Path.Combine(cache,key+".txt"));
     }
 
-    public Task<string> ReadHtmlAsync(Document doc,CancellationToken ct)
+    public Task<string> ReadHtmlAsync(Document doc,CancellationToken ct) =>
+        doc.Revision==null ? http.GetStringAsync(OfficialUri(doc.Url),ct) : ReadSnapshotAsync(doc,"bill.html",ct);
+
+    private async Task<string> ReadSnapshotAsync(Document doc,string file,CancellationToken ct)
     {
-        if(doc.Revision==null) return http.GetStringAsync(OfficialUri(doc.Url),ct);
-        return File.ReadAllTextAsync(Path.Combine(ArchivedTextFile(doc).DirectoryName!,"bill.html"),ct);
+        string current=SnapshotFile(doc,file);
+        string legacy=Path.Combine(ArchiveRoot,Settings.BillNumber(doc.BillId),doc.Biennium,doc.Revision!,file);
+        foreach(string path in new[]{current,legacy})
+        {
+            if(!File.Exists(path))continue;
+            try { return await File.ReadAllTextAsync(path,ct); }
+            catch(IOException) when(!File.Exists(path)) { /* A sync moved the file. */ }
+        }
+        var index=await BillArchive.ReadIndexFile(ArchiveRoot,ct);
+        var entry=index.Entries.FirstOrDefault(e=>e.Doc.Revision==doc.Revision && e.Doc.Biennium==doc.Biennium && e.Doc.BillId==doc.BillId)
+            ?? throw new IOException($"Revision unavailable for {doc.BillId}.");
+        await RepairAsync(entry,ct,requireHtml:file=="bill.html");
+        return await File.ReadAllTextAsync(SnapshotFile(doc,file),ct);
+    }
+
+    internal async Task RepairAsync(ArchiveEntry entry,CancellationToken ct,string? downloaded=null,bool requireHtml=false)
+    {
+        var doc=entry.Doc;
+        string textPath=SnapshotFile(doc,"bill.txt");
+        string htmlPath=SnapshotFile(doc,"bill.html");
+        string metadata=SnapshotFile(doc,"metadata.json");
+        string? body=null;
+        string? html=downloaded;
+        if(html==null && File.Exists(htmlPath)) html=await File.ReadAllTextAsync(htmlPath,ct);
+        if(html==null)
+        {
+            string legacy=Path.Combine(ArchiveRoot,Settings.BillNumber(doc.BillId),doc.Biennium,doc.Revision!,"bill.html");
+            if(File.Exists(legacy))html=await File.ReadAllTextAsync(legacy,ct);
+        }
+        if(html==null && !File.Exists(textPath))
+        {
+            body=SqliteArchive.CachedBody(ArchiveRoot,doc);
+            if(body!=null) await RestoreFile(textPath,body,ct);
+        }
+        if(html==null && (requireHtml || !File.Exists(textPath)))
+        {
+            try { html=await http.GetStringAsync(OfficialUri(doc.Url),ct); }
+            catch(Exception ex) when(!ct.IsCancellationRequested && ex is HttpRequestException or TaskCanceledException)
+            {
+                throw new IOException($"Could not retrieve {doc.Name} from the Legislature. {ex.Message}",ex);
+            }
+        }
+        if(html!=null)
+        {
+            string hash=Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(html)));
+            if(!hash.Equals(entry.Hash,StringComparison.OrdinalIgnoreCase))
+                throw new IOException($"The available copy of {doc.Name} differs from the saved revision. Sync to get the latest version.");
+            body=Extract(html);
+            if(string.IsNullOrWhiteSpace(body))throw new IOException($"Empty official text for {doc.Name}.");
+            await RestoreFile(htmlPath,html,ct);
+            await RestoreFile(textPath,body,ct);
+        }
+        await RestoreFile(metadata,JsonSerializer.Serialize(entry,Settings.Json),ct);
+    }
+
+    private static async Task RestoreFile(string path,string contents,CancellationToken ct)
+    {
+        if(File.Exists(path))return;
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        string tmp=path+"."+Guid.NewGuid().ToString("N")+".tmp";
+        try
+        {
+            await File.WriteAllTextAsync(tmp,contents,ct);
+            ct.ThrowIfCancellationRequested();
+            try { File.Move(tmp,path); }
+            catch(IOException) when(File.Exists(path)) { /* Another reader completed the repair. */ }
+        }
+        finally { File.Delete(tmp); }
     }
 
     public async Task<string> ReadAsync(Document doc, CancellationToken ct)
     {
-        if(doc.Revision!=null)
-        {
-            string current=SnapshotFile(doc,"bill.txt");
-            if(!File.Exists(current))
-            {
-                string legacy=Path.Combine(ArchiveRoot,Settings.BillNumber(doc.BillId),doc.Biennium,doc.Revision,"bill.txt");
-                try { return await File.ReadAllTextAsync(legacy,ct); }
-                catch(IOException) when(File.Exists(current)) { /* Sync moved this revision during the read. */ }
-            }
-            return await File.ReadAllTextAsync(current,ct);
-        }
+        if(doc.Revision!=null) return await ReadSnapshotAsync(doc,"bill.txt",ct);
         var uri = OfficialUri(doc.Url);
         Directory.CreateDirectory(cache);
         string file = OnlineTextFile(doc).FullName;
