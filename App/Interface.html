@@ -32,7 +32,17 @@ article h3{margin:0;font:600 22px Georgia,serif}article p{margin:6px 0 10px}a{co
 <div class="opts"><label><input id="browse" type="checkbox"> Include bills without a search term match</label> <label><input id="watchOnly" type="checkbox"> Watched bills only</label></div>
 <div class="actions"><button class="primary" id="search" disabled>Search bills</button><button id="sync" disabled>Sync bills</button><button id="cancel" hidden>Stop</button></div></section>
 <div class="resultsHead"><h2>Results</h2><button id="export" disabled>Export results</button><button id="exportNotes" disabled>Export bills with notes</button><span id="status" role="status">Choose a scope and search.</span></div><div id="warnings" role="alert"></div><div id="results"></div></main>
+<dialog id="costWarning" aria-labelledby="costTitle"><h3 id="costTitle">OpenAI cost warning</h3>
+<p style="white-space:pre-line"></p><form method="dialog"><button value="no" autofocus>No</button> <button value="yes">Yes</button></form></dialog>
 <script>
+function approveCost(message){
+ const dialog=document.getElementById('costWarning');
+ dialog.querySelector('p').textContent=message;dialog.returnValue='no';
+ return new Promise(resolve=>{
+  dialog.addEventListener('close',()=>resolve(dialog.returnValue==='yes'),{once:true});
+  dialog.showModal();
+ });
+}
 const el=id=>document.getElementById(id);
 let mode='archive', defaults, controller;
 const parts=id=>el(id).value.split(/\r?\n/).map(v=>v.trim()).filter(Boolean);
@@ -89,7 +99,13 @@ function result(u){
  score.onclick=async()=>{
   score.disabled=true;out.textContent='Reviewing this bill version…';
   try{
-   const res=await post('/score',{documentKey:u.key,profile:profile()});const r=await res.json();if(!res.ok)throw Error(r);
+   const request={documentKey:u.key,profile:profile()};
+   let res=await post('/score',request);
+   if(res.status===409){
+    if(!await approveCost(await res.json())){out.textContent='Canceled. No scoring request sent.';return;}
+    res=await post('/score',{...request,confirmCost:true});
+   }
+   const r=await res.json();if(!res.ok)throw Error(r);
    out.replaceChildren();child(out,'h3','Attention '+r.assessment.score+' / 100 • '+r.assessment.direction);child(out,'p',r.assessment.rationale);
    for(const quote of r.assessment.evidence)child(out,'blockquote',quote);
    child(out,'button','Download assessment').onclick=()=>download(d.name+'-review.json',r);

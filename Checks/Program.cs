@@ -38,6 +38,12 @@ try
     Check((await Run("all",s with{Blacklist=["1386","1234"]})).All(u=>u.Kind!="match"),"exclusions");
     var doc=new Document("2025-26","HB 1386","1386","Original Bill",Fixture.Url,"1");
     var scoring=new Scoring(http,text);
+    Check(ScoringCost.Warning(.10m)==null && ScoringCost.Warning(.100001m)!=null && ScoringCost.Warning(null)!=null,"strict warning boundary and unknown price");
+    Check(ScoringCost.LunaCost(272000)==.029248m && ScoringCost.LunaCost(272001)==.0574722m,"short and long pricing");
+    var costProfile=s with{Model="gpt-6-luna"};
+    var one=await scoring.EstimateAsync([doc],costProfile,default);
+    var many=await scoring.EstimateAsync(Enumerable.Repeat(doc,50),costProfile,default);
+    Check(one>0 && ScoringCost.Warning(one)==null && many==50*one && ScoringCost.Warning(many)!=null && fake.ScoreCalls==0,"local cost check before sending");
     var score=await scoring.ScoreAsync(doc,s,"fixture-key",default);
     Check(score.Assessment.Score==86 && fake.ScoreCalls==1,"structured score");
     var store=new ScoreStore(text.ArchiveRoot);
@@ -51,7 +57,17 @@ try
     await api.GetLegislativeStatusChangesByBillIdAsync("2025-26","SHB 1386","2025-01-01","2025-02-01");
     using var defaultsStream=typeof(ListSettings).Assembly.GetManifestResourceStream("WALeg.defaults.json")!;
     var defaults=System.Text.Json.JsonSerializer.Deserialize<ListSettings>(defaultsStream,Settings.Json)!;
-    Check(defaults.ListSets.Select(set=>defaults.For(set.Name).Prompt).Distinct().Count()==7,"seven distinct review prompts");
+    Check(defaults.ListSets.Select(set=>defaults.For(set.Name).Prompt).Distinct().Count()==9,"nine distinct review prompts");
+    var v6=defaults with {SchemaVersion=6,ListSets=defaults.ListSets.Take(7).ToArray(),ActiveSet="Taxes",Notes=new(){["1386"]="Keep"}};
+    ListSettings Reload(ListSettings b)=>ListSettings.Parse(System.Text.Json.JsonSerializer.Serialize(b,Settings.Json));
+    var migrated=Reload(v6);
+    Check(migrated.ListSets.Length==9 && migrated.ActiveSet=="Taxes" && migrated.Notes["1386"]=="Keep" && Reload(migrated).ListSets.Length==9,"add two sets once");
+    var customized=Reload(v6.WithSet(null,new ListSet("law offices",["mine"],["1234"],["1235"]){Prompt="My firm"}));
+    Check(customized.For("Law Offices").Prompt=="My firm" && customized.ListSets.Length==9 && customized.For("law offices").WatchList.Single()=="1235","keep user set with same name");
+    var firmMatcher=new TermMatcher(migrated.For("Law Offices").Whitelist);
+    var rightsMatcher=new TermMatcher(migrated.For("Constitutional Review").Whitelist);
+    Check(firmMatcher.Find("A law firm must maintain client funds in a trust account.").Count>=3 && firmMatcher.Find("Each employer shall post a notice.").Count>0,"firm and general duties");
+    Check(rightsMatcher.Find("HOUSE JOINT RESOLUTION proposing an amendment to the Constitution").Count>=3 && rightsMatcher.Find("The agency may act without a hearing.").Count>0,"direct amendments and indirect risk");
     var previous=defaults with {SchemaVersion=4,Model="gpt-4.1-mini",Notes=new(){["1386"]="Check costs"}};
     var luna=ListSettings.Parse(System.Text.Json.JsonSerializer.Serialize(previous,Settings.Json));
     Check(defaults.Model=="gpt-6-luna" && luna.For().Model==defaults.Model && luna.Notes["1386"]=="Check costs","Luna default and existing profile migration");
@@ -226,6 +242,7 @@ sealed class Fixture : HttpMessageHandler
         if(url.Host=="api.openai.com"){
             string input=await req.Content!.ReadAsStringAsync(ct);
             using var payload=System.Text.Json.JsonDocument.Parse(input);
+            if(payload.RootElement.GetProperty("max_output_tokens").GetInt32()!=ScoringCost.OutputLimit)throw new Exception("Response budget mismatch");
             LastModel=payload.RootElement.GetProperty("model").GetString();
             if(!input.Contains("A TAX fee applies.")||!input.Contains("municipal costs"))throw new Exception("Missing prompt or text");
             ScoreCalls++;return Ok("""{"status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"{\"score\":86,\"direction\":\"Beneficial\",\"rationale\":\"Cost impact\",\"evidence\":[\"A TAX fee applies.\"]}"}]}]}""");

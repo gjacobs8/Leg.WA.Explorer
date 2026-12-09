@@ -60,7 +60,11 @@ The far-left column displays the shared bill note from the selected settings fil
 
 ## Named lists and HTML export
 
-Choose **Gender**, **Sheriff**, **Firearms / 2A**, **Local Government**, **Parental Rights**, **Taxes**, or **Default** in the list set dropdown. The first three include editable example search terms. Use **New set** to create another topic. **Edit lists** lets you rename the set and edit search terms, ignored bill numbers and watched bill numbers. The desktop saves changes into the currently selected settings file. Older single-list settings open as a Default set.
+Choose **Gender**, **Sheriff**, **Firearms / 2A**, **Local Government**, **Parental Rights**, **Taxes**, **Law Offices**, **Constitutional Review**, or **Default** in the list set dropdown. The first three include editable example search terms. Use **New set** to create another topic. **Edit lists** lets you rename the set and edit search terms, ignored bill numbers and watched bill numbers. The desktop saves changes into the currently selected settings file. Older single-list settings open as a Default set.
+
+**Law Offices** looks for potential compliance changes for firms, lawyers and staff, including employer obligations. Verify effective dates and enacted text before relying on a result. This bill search does not monitor separate court rules, bar notices or agency rulemaking.
+
+**Constitutional Review** checks for proposed Washington amendments and possible state and federal conflicts. Its bad-faith scenario tests how an official might abuse a power. The assessment separately considers defenses and safeguards. Both sets start with keyword matches. To review every available measure, select **Include bills without a search term match** and clear other filters before searching. Scoring is optional and uses paid API requests.
 
 Right-click a result to **Add to Ignore list** or **Add to Watch list** for the active set. Classification applies to the bill number across revisions and selected biennia. Moving a bill to one list removes it from the opposite list in that set. Watch and ignore membership remains independent in each set. Bill notes are shared across sets, and selecting a set reruns the current search. Watched bills qualify even without a search term match. **Watched bills only** narrows results to just those numbers in the selected search scope. Sync still archives all eligible bills.
 
@@ -81,6 +85,8 @@ Each built-in set has an editable prompt in **Edit lists…**. Switching sets lo
 In **Attention score**, select a saved prompt from the dropdown or choose **New prompt**. Enter a name and text, then click **Save prompt**. Select a saved prompt, edit its text, and save under the same name to update it. A different name saves a separate copy. The editable text shown in the window is used when scoring. Named prompts are shared across desktop profiles in **%LOCALAPPDATA%/WALeg/prompts.json**; the settings profile supplies its own default.
 
 ## Optional attention scoring
+ 
+The Windows and browser interfaces ask for confirmation before sending a scoring request estimated above $0.10 USD. No is the default. The desktop batch checks pending bills together and retains the usual batch confirmation. GPT-6 Luna estimates use local o200k_base token counts, a 5% margin plus 128 tokens, standard uncached pricing and the full 4,096-token output limit per assessment, including reasoning. For large batches the response allowance alone can trigger the warning. Actual charges can vary. Other models trigger confirmation because their pricing is unknown. The CLI has no interactive cost prompt.
 
 **Score all bills** in the desktop app reviews the current results. Choose an unfiltered archive search to include the whole biennium. Confirm the bill count before making paid requests. Stop and resume at any time. Each completed report saves in %LOCALAPPDATA%/WALeg/Bills/scores.sqlite3. Searches restore matching reports by bill revision, model and prompt. Ignored bills and saved results are skipped in batches. Single scoring requests a fresh review.
 

@@ -9,7 +9,7 @@ namespace WALeg.App;
 
 internal sealed record SearchRequest(Search Query, JsonElement Profile);
 internal sealed record ExportRequest(string SetName,Result[] Results,string? NotedBiennium=null,JsonElement? Profile=null);
-internal sealed record ScoreRequest(string DocumentKey, JsonElement Profile);
+internal sealed record ScoreRequest(string DocumentKey, JsonElement Profile, bool ConfirmCost=false);
 
 internal static class BrowserUi
 {
@@ -79,7 +79,10 @@ internal static class BrowserUi
             try
             {
                 if (!docs.TryGetValue(req.DocumentKey, out var doc)) return Results.BadRequest("Run a search and select a bill version.");
-                return Results.Ok(await scoring.ScoreAsync(doc,Settings.Parse(req.Profile.GetRawText()),Environment.GetEnvironmentVariable("OPENAI_API_KEY"),token));
+                var profile=Settings.Parse(req.Profile.GetRawText());
+                if(!req.ConfirmCost && ScoringCost.Warning(await scoring.EstimateAsync([doc],profile,token)) is string warning)
+                    return Results.Conflict(warning);
+                return Results.Ok(await scoring.ScoreAsync(doc,profile,Environment.GetEnvironmentVariable("OPENAI_API_KEY"),token));
             }
             catch (Exception e) when (!token.IsCancellationRequested) { return Results.BadRequest(e.Message); }
         });

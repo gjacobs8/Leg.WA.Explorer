@@ -458,10 +458,35 @@ public partial class MainWindow : Window
         if(ReferenceEquals(Results.SelectedItem,row))DisplayAssessment();
     }
 
+    private async Task<bool> ConfirmCost(Document[] docs,Settings profile,string? batch,CancellationToken ct)
+    {
+        Status.Text="Estimating OpenAI cost…";
+        // Even the output allowance alone crosses the threshold for a large batch.
+        string? warning;
+        if(profile.Model=="gpt-6-luna" && docs.Length*ScoringCost.LunaCost(0)>ScoringCost.Threshold)
+            warning="This batch may use more compute than normal. The combined response allowance alone exceeds $0.10.\n\nAre you sure you want to continue?";
+        else
+        {
+            decimal? estimate;
+            try { estimate=await Task.Run(()=>scoring.EstimateAsync(docs,profile,ct),ct); }
+            catch(Exception ex) when(batch!=null && ex is IOException or HttpRequestException) { estimate=null; }
+            warning=ScoringCost.Warning(estimate);
+        }
+        ct.ThrowIfCancellationRequested();
+        if(warning==null && batch==null)return true;
+        string message=batch==null ? warning! : warning==null ? batch : batch+"\n\n"+warning;
+        if(MessageBox.Show(this,message,warning==null?"Score all bills":"OpenAI cost warning",MessageBoxButton.YesNo,
+            warning==null?MessageBoxImage.Question:MessageBoxImage.Warning,MessageBoxResult.No)==MessageBoxResult.Yes)return true;
+        Status.Text="Canceled. No scoring requests sent.";
+        return false;
+    }
+
     private async void Score(object sender,RoutedEventArgs e)=>await Work(async ct=>{
         if(Results.SelectedItem is not BillRow row)throw new ArgumentException("Select a bill version first.");
+        var profile=ScoreProfile();
+        if(!await ConfirmCost([row.Document],profile,null,ct))return;
         Status.Text="Requesting attention score…";
-        await Evaluate(row,ScoreProfile(),ct);
+        await Evaluate(row,profile,ct);
         Status.Text=$"{row.Document.BillId}: {row.Score}/100 • {row.Effect} saved.";
     });
 
@@ -477,7 +502,7 @@ public partial class MainWindow : Window
             throw new InvalidOperationException("Set OPENAI_API_KEY before starting WALeg.");
         string message=$"Send {pending.Length} of {rows.Count} listed bills to OpenAI using {profile.Model} and the current prompt?\n\n"+
             $"{resultSet} • {period}\nAPI charges apply. Ignored bills and matching saved scores are skipped. You can stop and resume.";
-        if(MessageBox.Show(this,message,"Score all bills",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
+        if(!await ConfirmCost(pending.Select(row=>row.Document).ToArray(),profile,message,ct))return;
         int completed=0,failed=0;
         foreach(var row in pending)
         {
