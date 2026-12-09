@@ -85,7 +85,11 @@ public partial class MainWindow
         var watch=sets.SelectMany(s=>s.WatchList).Distinct().ToArray();
         var search=profile with{Whitelist=advanced?[]:terms,WatchList=watch,Blacklist=all?[]:profile.Blacklist};
         var matchers=sets.ToDictionary(x=>x.Name,x=>new TermMatcher(x.SearchTerms));
-        var stored=await Task.Run(()=>scoring.Scores.Load(Period,profile with{Prompt=Prompt.Text}),ct);
+        // Capture WPF control values on the dispatcher before scheduling SQLite work.
+        var scoringProfile=profile with{Prompt=Prompt.Text};
+        var period=query.Biennium;
+        var originalInclude=query.IncludeIgnored;
+        var stored=await Task.Run(()=>scoring.Scores.Load(period,scoringProfile),ct);
         ScopeKey=Topic;
         var now=Settings.PacificNow;
         var output=new List<BillRow>();var notes=new List<Update>();
@@ -94,7 +98,6 @@ public partial class MainWindow
         var ignored=journal.Read<string>(Space+"/ignoredVersions");
         var ignoreNumbers=sets.SelectMany(s=>s.IgnoreList).ToHashSet();
         if(ignoreNumbers.Count>0 && query.Mode=="archive" && !query.WatchOnly){query=query with{IncludeIgnored=true};search=search with{WatchList=watch.Union(ignoreNumbers).ToArray()};}
-        var originalInclude=IncludeIgnored.IsChecked==true;
         var previousScores=journal.Read<int>(Topic+"/lastScore");
         var directory=journal.Read<Person>(Period+"/people");
         var cosponsors=journal.Read<Person[]>(Period+"/sponsors");
