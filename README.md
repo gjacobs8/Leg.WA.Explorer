@@ -70,9 +70,9 @@ Choose **Gender**, **Sheriff**, **Firearms / 2A**, **Local Government**, **Paren
 
 Right-click a result to **Add to Ignore list** or **Add to Watch list** for the active set. Classification applies to the bill number within the selected biennium. Moving a bill to one list removes it from the opposite list in that set. Watch and ignore membership remains independent in each set. Bill notes are shared across sets, and selecting a set reruns the current search. Watched bills qualify even without a search term match. **Watched bills only** narrows results to just those numbers in the selected search scope. Sync still archives all eligible bills.
 
-Choose **Export bills with notes…** to export the latest locally archived version of each annotated bill in the selected biennium, including ignored bills. The CLI equivalent is `WALeg.cmd export-notes --biennium 2025-26 --html Reports`. Each note appears on the HTML list and its bill page.
+Choose **Export notes only…** to export the latest locally archived version of each annotated bill in the selected biennium, including ignored bills. The CLI equivalent is `WALeg.cmd export-notes --biennium 2025-26 --html Reports`. Each note appears on the HTML list and its bill page.
 
-After a search, click **Export results…** and choose a destination. A new folder contains **index.html** and a local detail page for each bill in each biennium. The index and detail pages link to the official Legislature bill summary. Each exported version links to its official text. The export includes the displayed results, matching excerpts and hearing notes. To share it, send the whole folder. The browser interface downloads the same report as a ZIP. Example CLI command:
+After a search, click **Export results…** and choose a destination. A new folder contains **index.html** and a local detail page for each bill in each biennium. The index and detail pages link to the official Legislature bill summary. Each exported version links to its official text. The desktop defaults to all search results, including bills without notes. You can choose visible dashboard rows only. Matching saved AI scores and rationales appear in the index. Each detail page adds analysis, supporting quotes, the model and review time. No API call is made. Desktop notes-only reports include public assignment notes as well as shared bill notes. Private review notes are excluded. To share it, send the whole folder. The browser interface downloads the same report as a ZIP. Example CLI command:
 
 ```powershell
 .\WALeg.cmd archive --biennium 2025-26 --set "Local Government" --watch-only --html ".\Reports"
@@ -127,8 +127,11 @@ The class library covers Legislation, LegislativeDocument, CommitteeMeeting, Com
 
 ```text
 dotnet build WALeg.sln -c Release
+dotnet test Tests -c Release
 dotnet run --project Checks -c Release
 dotnet run --project App -- ui
 ```
 
 Checks use a deterministic HTTP fixture for full-text matches, ignore-list enforcement, caching, hearing selection, a status-history overload, and the OpenAI request and response path. No API key is required for these checks.
+
+Run **Test-WALeg.cmd** on Windows with the .NET 10 SDK to build and run both suites. The Windows build includes a WPF DataGrid selection test running on an STA thread. Tests use synthetic data and temporary databases.

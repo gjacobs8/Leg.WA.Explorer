@@ -13,4 +13,5 @@
     <Content Include="../App/settings.json" Link="settings.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup><FrameworkReference Include="Microsoft.WindowsDesktop.App.WindowsForms" /></ItemGroup>
+  <ItemGroup><InternalsVisibleTo Include="Tests" /></ItemGroup>
 </Project>

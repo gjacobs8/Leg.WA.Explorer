@@ -14,11 +14,15 @@ public static class BillHtmlExport
         <body><main><h1>{{E(title)}}</h1>{{contents}}</main></body></html>
         """;
 
-    public static async Task<string> WriteNotedAsync(string parent,Reviewer reviewer,string biennium,Settings profile,CancellationToken ct)
+    public static async Task<string> WriteNotedAsync(string parent,Reviewer reviewer,string biennium,Settings profile,CancellationToken ct,IReadOnlyDictionary<string,string>? publicNotes=null)
     {
-        var numbers=profile.Notes.Where(p=>!string.IsNullOrWhiteSpace(p.Value)).Select(p=>p.Key).ToArray();
+        var notes=new Dictionary<string,string>(profile.Notes);
+        if(publicNotes!=null)
+            foreach(var (key,value) in publicNotes.Where(x=>!string.IsNullOrWhiteSpace(x.Value)))
+                notes[key]=string.Join("\n",new[]{notes.GetValueOrDefault(key),value}.Where(v=>!string.IsNullOrWhiteSpace(v)));
+        var numbers=notes.Where(p=>!string.IsNullOrWhiteSpace(p.Value)).Select(p=>p.Key).ToArray();
         if(numbers.Length==0)throw new InvalidOperationException("No bill notes in the selected settings file.");
-        var filter=profile with{Whitelist=[],WatchList=numbers};
+        var filter=profile with{Whitelist=[],WatchList=numbers,Notes=notes};
         var query=new Search("archive",biennium,default,WatchOnly:true,IncludeIgnored:true);
         var results=new List<Result>();
         await foreach(var update in reviewer.RunAsync(query,filter,ct))
@@ -28,10 +32,25 @@ public static class BillHtmlExport
         }
         if(results.Count==0)throw new InvalidOperationException($"No archived bills with notes for {biennium}.");
         ct.ThrowIfCancellationRequested();
-        return Write(parent,results,$"Bills with notes · {biennium}");
+        return Write(parent,results,$"Bills with notes · {biennium}",new ScoreStore(reviewer.Archive.Root).Load(biennium,profile));
     }
 
-    public static string Write(string parent,IEnumerable<Result> results,string setName)
+    private static string ReviewHtml(Report review,bool summary)
+    {
+        var a=review.Assessment;
+        var html=new StringBuilder($"<section><h3>AI review · Attention {a.Score}/100 · {E(a.Direction)}</h3>");
+        html.Append($"<p>Confidence {E(a.Confidence)} · {E(review.Model)} · {review.Created.UtcDateTime:yyyy-MM-dd HH:mm} UTC</p>");
+        html.Append($"<p class='note'>{E(a.Rationale)}</p>");
+        if(!summary){
+            foreach(var (heading,value) in a.Sections??[])
+                html.Append($"<h4>{E(heading)}</h4><p class='note'>{E(value)}</p>");
+            if(a.Evidence.Length>0)html.Append("<h4>Supporting quotations</h4>");
+            foreach(var quote in a.Evidence)html.Append($"<blockquote>{E(quote)}</blockquote>");
+        }
+        return html.Append("</section>").ToString();
+    }
+
+    public static string Write(string parent,IEnumerable<Result> results,string setName,IReadOnlyDictionary<string,Report>? scores=null)
     {
         var groups=results.GroupBy(r=>(r.Document.Biennium,Number:Settings.BillNumber(r.Document.BillId))).ToArray();
         if(groups.Length==0) throw new ArgumentException("Search for bills before exporting.");
@@ -52,6 +71,8 @@ public static class BillHtmlExport
                 string title=$"{first.Document.BillId} ({biennium})";
                 list.Append($"<li>{Link(file,title)} — {E(first.Title)} · {E(first.Document.VersionLabel)} · {official}");
                 if(!string.IsNullOrWhiteSpace(first.Note))list.Append($"<div class='note'><strong>Note</strong> {E(first.Note)}</div>");
+                var reviews=group.Select(row=>scores?.GetValueOrDefault(ScoreStore.Key(row.Document))).OfType<Report>().ToArray();
+                foreach(var review in reviews)list.Append(ReviewHtml(review,true));
                 list.Append("</li>");
                 var body=new StringBuilder($"<p>{Link("index.html","Back to bill list")} · {official}</p>");
                 foreach(var r in group)
@@ -59,6 +80,7 @@ public static class BillHtmlExport
                     var d=r.Document;
                     body.Append($"<article><h2>{E(d.VersionLabel)}</h2><p>{E(r.Title)}</p>");
                     if(!string.IsNullOrWhiteSpace(r.Note)) body.Append($"<p class='note'><strong>Note</strong> {E(r.Note)}</p>");
+                    if(scores?.GetValueOrDefault(ScoreStore.Key(d)) is {} review)body.Append(ReviewHtml(review,false));
                     if(r.Participation)body.Append("<p>"+Link("https://app.leg.wa.gov/CSI/","Committee sign-in and testimony")+" · "+Link("https://app.leg.wa.gov/committeeschedules/Home","Committee documents")+"</p>");
                     body.Append(Link(BillText.OfficialUri(d.Url).AbsoluteUri,"Official text for this version"));
                     foreach(var h in r.Hearings)body.Append($"<p>{E(h.TimePacific)} PT · {E(h.Committee)} · {E(h.Room)}<br>{E(h.AgendaNote)}</p>");

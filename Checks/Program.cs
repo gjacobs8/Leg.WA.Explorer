@@ -184,6 +184,16 @@ try
     var notedDetail=File.ReadAllText(Path.Combine(Path.GetDirectoryName(notedPage)!,"2023-24-1386.html"));
     Check(notedDetail.Contains("Good &lt;proposal&gt; &amp; costs"),"notes on exported detail page");
     Check((doc with{BillId="2SHB 1217",Name="1217-S2",Version="Second Substitute"}).VersionLabel=="2SHB 1217 — Second Substitute (1217-S2)","legislative version identifier and label");
+    var annotatedDoc=archive.Single(x=>x.Result?.Document.BillId=="HB 1386").Result!.Document;
+    fake.Offline=false;
+    await scoring.ScoreAsync(annotatedDoc,s,"fixture-key",default);
+    fake.Offline=true;
+    var beforeExport=fake.ScoreCalls;
+    var reviewedIndex=await BillHtmlExport.WriteNotedAsync(tmp,review,"2023-24",s with{Notes=notedProfile.Notes},default,new Dictionary<string,string>{{"1999","Published feedback"}});
+    var reviewedList=File.ReadAllText(reviewedIndex);
+    Check(reviewedList.Contains("Published feedback") && reviewedList.Contains("86/100") && reviewedList.Contains("Cost impact") && !reviewedList.Contains("8600.html"),"public and shared notes plus saved review in notes-only index");
+    var reviewedDetail=File.ReadAllText(Path.Combine(Path.GetDirectoryName(reviewedIndex)!,"2023-24-1386.html"));
+    Check(reviewedDetail.Contains("A TAX fee applies.") && reviewedDetail.Contains("Beneficial") && fake.ScoreCalls==beforeExport,"notes-only saved evidence without API requests");
     var cold=await Run("archive",s with{Whitelist=["Revised tax"]},"2023-24");
     var warm=await Run("archive",s with{Whitelist=["Revised tax"]},"2023-24");
     string Matches(List<Update> events)=>System.Text.Json.JsonSerializer.Serialize(events.Where(u=>u.Result!=null).Select(u=>u.Result));
@@ -269,7 +279,7 @@ sealed class Fixture : HttpMessageHandler
             using var payload=System.Text.Json.JsonDocument.Parse(input);
             if(payload.RootElement.GetProperty("max_output_tokens").GetInt32()!=ScoringCost.OutputLimit)throw new Exception("Response budget mismatch");
             LastModel=payload.RootElement.GetProperty("model").GetString();
-            if(!input.Contains("A TAX fee applies.")||!input.Contains("municipal costs"))throw new Exception("Missing prompt or text");
+            if(!(input.Contains("A TAX fee applies.") || input.Contains("Revised tax fee."))||!input.Contains("municipal costs"))throw new Exception("Missing prompt or text");
             ScoreCalls++;return Ok("""{"status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"{\"score\":86,\"direction\":\"Beneficial\",\"rationale\":\"Cost impact\",\"evidence\":[\"A TAX fee applies.\"]}"}]}]}""");
         }
         string bill="<Legislation><Biennium>2025-26</Biennium><BillNumber>1386</BillNumber></Legislation>";

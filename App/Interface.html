@@ -72,7 +72,7 @@ el('newSet').onclick=()=>{const name=window.prompt('New set name')?.trim();if(!n
 el('export').onclick=()=>exportBills(false);
 el('exportNotes').onclick=()=>exportBills(true);
 async function exportBills(noted){try{
- const r=await post('/export',noted?{setName:'',results:[],notedBiennium:el('bien').value,profile:profile()}:{setName:exportSet,results:exportRows});if(!r.ok)throw Error(await r.text());
+ const r=await post('/export',noted?{setName:'',results:[],notedBiennium:el('bien').value,profile:profile()}:{setName:exportSet,results:exportRows,profile:profile()});if(!r.ok)throw Error(await r.text());
  const a=document.createElement('a'),url=URL.createObjectURL(await r.blob());a.href=url;a.download='WALeg-HTML.zip';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 }catch(e){el('status').textContent=e.message;}};
 function download(name,obj){

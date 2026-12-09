@@ -12,33 +12,6 @@ using Washington.Legislature;
 
 namespace WALeg.Desktop;
 
-internal sealed record BillRow : Result, INotifyPropertyChanged
-{
-    public BillRow(Result result) : base(result) {}
-    public event PropertyChangedEventHandler? PropertyChanged;
-    public string Highlights="";
-    public bool Watched,Hidden,Stale;
-    public Observation Snapshot=null!;
-    public Movement Move {get;set;}=new();
-    public Assignment TaskInfo {get;set;}=new();
-    public string Matches {get;set;}="";
-    public string Change {get;set;}="";
-    public int Urgency=>Civic.Urgency(Hearings,Settings.PacificNow,DateTime.TryParse(TaskInfo.Due,out var d)?d.Date.AddDays(1).AddTicks(-1):null);
-    public string Next=>Hearings.Select(h=>h.Deadline(Settings.PacificNow)).Min()?.ToString("MMM d h:mm tt")??TaskInfo.Due;
-    public string? Confidence=>Review?.Assessment.Confidence;
-    public string Number=>Settings.BillNumber(Document.BillId);
-    public Report? Review { get; private set; }
-    public string? Effect => Review?.Assessment.Direction;
-    public int? Score => Review?.Assessment.Score;
-    public void Display(Report? review)
-    {
-        Review=review;
-        PropertyChanged?.Invoke(this,new PropertyChangedEventArgs(nameof(Confidence)));
-        PropertyChanged?.Invoke(this,new PropertyChangedEventArgs(nameof(Effect)));
-        PropertyChanged?.Invoke(this,new PropertyChangedEventArgs(nameof(Score)));
-    }
-}
-
 public partial class MainWindow : Window
 {
     private readonly HttpClient http=new(){Timeout=TimeSpan.FromMinutes(3)};
@@ -147,7 +120,13 @@ public partial class MainWindow : Window
     {
         if(lists==null)return;
         var edit=new ListEditor(lists,create){Owner=this};
-        if(edit.ShowDialog()==true && edit.Edited!=null && SaveLists(edit.Edited,true))await Work(SearchSelected);
+        if(edit.ShowDialog()!=true || edit.Edited==null)return;
+        var selected=Choice?.SelectionKey;
+        var filter=Filter;
+        if(SaveLists(edit.Edited,true)){
+            await Work(SearchSelected);
+            RestoreSelection(selected,filter);
+        }
     }
     private async void DeleteSet(object sender,RoutedEventArgs e)
     {
@@ -188,24 +167,29 @@ public partial class MainWindow : Window
         }
         SetSuppression(num,null);
         if(!SaveLists(lists.WithSet(set.Name,set.Classify(num,watch),new Dictionary<string,string>{[num]=note.Text}),false))return;
-        foreach(var itemRow in rows.Where(r=>Settings.BillNumber(r.Document.BillId)==num).ToArray())
-            rows[rows.IndexOf(itemRow)]=itemRow with {Note=note.Text.Trim()};
-        if(!watch && IncludeIgnored.IsChecked!=true)foreach(var r in rows.Where(r=>Settings.BillNumber(r.Document.BillId)==num).ToArray())rows.Remove(r);
         await Work(SearchSelected);
         Status.Text=$"{row.Document.BillId} added to the {(watch?"watch":"ignore")} list in {set.Name}.";
     }
     private async void ExportHtml(object sender,RoutedEventArgs e)
     {
+        if(active!=null)return;
         if(rows.Count==0){Status.Text="Search for bills before exporting.";return;}
         var picker=new OpenFolderDialog{Title="Choose where to export the bill list"};
         if(picker.ShowDialog(this)!=true)return;
         var opts=ExportOptions();if(opts==null)return;
-        var snapshot=Results.Items.OfType<BillRow>().Select(r=>PublicResult(r,opts)).ToArray();
+        var visible=Results.Items.OfType<BillRow>().ToArray();
+        var selected=BillRow.ExportRows(rows,visible,opts[8]);
+        if(selected.Length==0){Status.Text="No visible bills. Choose all search results to export the full list.";return;}
+        var snapshot=selected.Select(r=>r.PublicResult(opts)).ToArray();
+        var scoringSettings=settings! with{Prompt=Prompt.Text};
+        var period=Period;
+        string folder=picker.FolderName;
         string name=resultSet;
         try
         {
-            string index=await Task.Run(()=>BillHtmlExport.Write(picker.FolderName,snapshot,name));
-            Status.Text=$"Exported {index}";Open(index);
+            string index=await Task.Run(()=>BillHtmlExport.Write(folder,snapshot,name,
+                opts[2]?scoring.Scores.Load(period,scoringSettings):null));
+            Status.Text=$"Exported {snapshot.Length} bills to {index}";Open(index);
         }
         catch(Exception ex){Status.Text=ex.Message;}
     }
@@ -215,10 +199,12 @@ public partial class MainWindow : Window
         if(active!=null || settings==null || Biennium.SelectedItem is not string period)return;
         var picker=new OpenFolderDialog{Title=$"Export bills with notes from the {period} archive"};
         if(picker.ShowDialog(this)!=true)return;
-        var profile=settings;
+        var profile=settings with{Prompt=Prompt.Text};
+        var folder=picker.FolderName;
+        var publicNotes=journal.Read<Assignment>(Space+"/work").Where(x=>!string.IsNullOrWhiteSpace(x.Value.Public)).ToDictionary(x=>x.Key,x=>x.Value.Public);
         await Work(async ct=>{
             Status.Text=$"Exporting {period} bills with notes…";
-            string path=await Task.Run(()=>BillHtmlExport.WriteNotedAsync(picker.FolderName,reviewer,period,profile,ct),ct);
+            string path=await Task.Run(()=>BillHtmlExport.WriteNotedAsync(folder,reviewer,period,profile,ct,publicNotes),ct);
             Status.Text=$"Exported {path}";
             Open(path);
         });
@@ -348,11 +334,15 @@ public partial class MainWindow : Window
     private async void Selection(object sender,SelectionChangedEventArgs e)
     {
         if(Details==null)return;
+        // Navigate back to the matching passages when the user picks a new bill.
+        if(Choice!=null && Results.IsKeyboardFocusWithin && active==null && Tabs.SelectedIndex is 1 or 3 or 4)
+            Tabs.SelectedIndex=0;
+        var detailsTask=RefreshDetails();
         DisplayAssessment();
         ShowAction();
         FullText.IsEnabled=Results.SelectedItem is Result;
         CopyButton.IsEnabled=FullText.IsEnabled && !copying;
-        await RefreshDetails();
+        await detailsTask;
     }
 
     private async void ToggleText(object sender,RoutedEventArgs e)=>await RefreshDetails();

@@ -65,7 +65,7 @@ public partial class MainWindow
         journal.Put(Space+"/history",r.Number+"/"+DateTime.UtcNow.Ticks,a);
         if(a.Stage=="Complete")journal.Put(ScopeKey+"/seen",r.Number,r.Snapshot);
         tasks[r.Number]=a;r.TaskInfo=a;if(a.Stage=="Complete")r.Change="";
-        Results.Items.Refresh();ShowAction();Dashboard();return Task.CompletedTask;
+        RefreshView();ShowAction();return Task.CompletedTask;
     });
     private void Go(string url){try{Open(url);}catch(Exception ex){Status.Text=ex.Message;}}
     private void OpenCutoffs(object s,RoutedEventArgs e)=>Go("https://leg.wa.gov/bills-meetings-and-session/session/session-documents/cutoff-calendars/");
@@ -109,18 +109,9 @@ public partial class MainWindow
     });
     private bool[]? ExportOptions(){
         var options=new[]{"Public review notes","Position","AI score and analysis","Hearing dates and deadlines","Sponsor and status","Recent changes","Participation links","Include original shared bill notes (check for sensitive text)"}.Select((x,i)=>Option(x,i!=7)).ToArray();
-        return ReviewDialogs.Ask(this,"Public report",options.Select(x=>("",(Control)x)).ToArray())?options.Select(x=>x.IsChecked==true).ToArray():null;
-    }
-    private Result PublicResult(BillRow r,bool[] opts){
-        var parts=new List<string>();
-        if(opts[0])parts.Add(r.TaskInfo.Public);
-        if(opts[1])parts.Add(r.TaskInfo.Position);
-        if(opts[2] && r.Review?.Assessment is {} a)parts.Add($"AI • {a.Score}/100 {a.Direction} • {a.Confidence}\n{a.Rationale}\n"+string.Join("\n",(a.Sections??[]).Select(x=>x.Key+" — "+x.Value))+"\n"+string.Join("\n",a.Evidence));
-        if(opts[3])parts.AddRange(r.Hearings.Select(h=>h.Summary));
-        if(opts[4])parts.Add(r.Move.Sponsor+" "+r.Move.Status+" "+r.Move.History);
-        if(opts[5])parts.Add(r.Change+" "+r.Highlights);
-        if(opts[7])parts.Add(r.Note);
-        return new Result(r.Document,r.Title,r.Hits,[],string.Join("\n",parts.Where(x=>!string.IsNullOrWhiteSpace(x)))){Participation=opts[6]};
+        var scope=Pick([$"All search results ({rows.Count})",$"Visible dashboard rows only ({Results.Items.Count})"],$"All search results ({rows.Count})");
+        var inputs=options.Select(x=>("",(Control)x)).Prepend(("Bills to export",(Control)scope)).ToArray();
+        return ReviewDialogs.Ask(this,"Export results",inputs)?options.Select(x=>x.IsChecked==true).Append(scope.SelectedIndex==0).ToArray():null;
     }
     private sealed record Packet(string Biennium,Dictionary<string,Assignment> Reviews);
     private async void Exchange(object s,RoutedEventArgs e){

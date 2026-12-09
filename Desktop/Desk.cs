@@ -74,6 +74,8 @@ public partial class MainWindow
         Browse.IsChecked=WatchOnly.IsChecked=IncludeIgnored.IsChecked=EverySet.IsChecked=false;SetFilter("");
     }
     private async Task Populate(Search query,Settings profile,CancellationToken ct){
+        var previousSelection=Choice?.SelectionKey;
+        var previousFilter=Filter;
         LoadLocal();Filter="";SetFilter("");rows.Clear();Cards.Children.Clear();resultSet=lists!.ActiveSet;
         bool all=EverySet.IsChecked==true;
         var sets=all?lists.ListSets:[lists.Find(resultSet)];
@@ -173,7 +175,19 @@ public partial class MainWindow
         if(query.Mode=="archive")Notify(alerts);
         Dashboard();
         Status.Text=$"{rows.Count} results • {notes.Count(x=>x.Kind=="warning")} retrieval issues • {resultSet}";
-        if(rows.Count>0)Results.SelectedIndex=0;
+        RestoreSelection(previousSelection,previousFilter);
+    }
+    private void RestoreSelection(string? key,string filter){
+        if(filter!="" && filters.ContainsKey(filter))SetFilter(filter);
+        var selected=BillRow.Restore(Results.Items.OfType<BillRow>(),key);
+        Results.SelectedItem=selected;
+        if(selected!=null)Results.ScrollIntoView(selected);
+    }
+    private void RefreshView(){
+        var key=Choice?.SelectionKey;
+        Results.Items.Refresh();
+        Dashboard();
+        RestoreSelection(key,Filter);
     }
     private Dictionary<string,Func<BillRow,bool>> filters=[];
     private void SetFilter(string key){
@@ -210,6 +224,6 @@ public partial class MainWindow
         var updates=Results.Items.OfType<BillRow>().ToDictionary(r=>r.Number,r=>r.Snapshot);
         journal.Write(Topic+"/seen",updates);
         foreach(var r in Results.Items.OfType<BillRow>())r.Change="";
-        Results.Items.Refresh();Dashboard();
+        RefreshView();
     }
 }

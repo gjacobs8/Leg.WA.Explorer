@@ -115,7 +115,7 @@ internal static class Program
                 else Console.Error.WriteLine(u.Message);
             }
             if (cmd=="score") throw new ArgumentException("No eligible bill document matched that version.");
-            if(export is {Count:>0})Console.Error.WriteLine(BillHtmlExport.Write(opt["html"],export,opt.GetValueOrDefault("set",book.ActiveSet)));
+            if(export is {Count:>0})Console.Error.WriteLine(BillHtmlExport.Write(opt["html"],export,opt.GetValueOrDefault("set",book.ActiveSet),scoring.Scores.Load(query.Biennium,settings)));
             return incomplete ? 2 : 0;
         }
         catch (OperationCanceledException) when (stop.IsCancellationRequested) { return 130; }

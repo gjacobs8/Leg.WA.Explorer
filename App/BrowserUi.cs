@@ -66,8 +66,10 @@ internal static class BrowserUi
             string temp=Path.Combine(Path.GetTempPath(),"waleg-export-"+Guid.NewGuid());
             try
             {
-                string index=req.NotedBiennium is null ? BillHtmlExport.Write(temp,req.Results,req.SetName)
-                    : await BillHtmlExport.WriteNotedAsync(temp,reviewer,req.NotedBiennium,ListSettings.Parse(req.Profile?.GetRawText()??"{}").At(req.NotedBiennium).For(),ct);
+                var period=req.NotedBiennium??req.Results.FirstOrDefault()?.Document.Biennium??throw new ArgumentException("No bills to export.");
+                var exportProfile=ListSettings.Parse(req.Profile?.GetRawText()??"{}").At(period).For();
+                string index=req.NotedBiennium is null ? BillHtmlExport.Write(temp,req.Results,req.SetName,scoring.Scores.Load(period,exportProfile))
+                    : await BillHtmlExport.WriteNotedAsync(temp,reviewer,req.NotedBiennium,exportProfile,ct);
                 using var bytes=new MemoryStream();
                 System.IO.Compression.ZipFile.CreateFromDirectory(Path.GetDirectoryName(index)!,bytes);
                 return Results.File(bytes.ToArray(),"application/zip","WALeg-HTML.zip");
