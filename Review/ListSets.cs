@@ -90,7 +90,7 @@ public sealed record ListSettings(string ActiveSet,ListSet[] ListSets,string Pro
         }
         if(book.ListSets is not {Length:>0} || string.IsNullOrWhiteSpace(book.Model) || string.IsNullOrWhiteSpace(book.Prompt))
             throw new ArgumentException("Settings require a list set, prompt and model.");
-        if(book.SchemaVersion<4)
+        if(book.SchemaVersion<6)
         {
             using var stream=typeof(ListSettings).Assembly.GetManifestResourceStream("WALeg.defaults.json")!;
             var defaults=JsonSerializer.Deserialize<ListSettings>(stream,Settings.Json)!;
@@ -101,15 +101,21 @@ public sealed record ListSettings(string ActiveSet,ListSet[] ListSets,string Pro
                 var missing=starters.Where(s=>!book.ListSets.Any(old=>old.Name.Equals(s.Name,StringComparison.OrdinalIgnoreCase)));
                 book=book with { ListSets=book.ListSets.Concat(missing).ToArray() };
             }
-            // The old generic prompt remains the fallback for custom profiles.
-            book=book with { SchemaVersion=4, ListSets=book.ListSets.Select(set=>
-                (set.Prompt??book.Prompt)==defaults.Prompt && builtins.TryGetValue(set.Name,out var builtin)
-                    ? set with {Prompt=builtin.Prompt} : set).ToArray() };
+            using var prior=typeof(ListSettings).Assembly.GetManifestResourceStream("WALeg.legacy-prompts.json")!;
+            var shipped=JsonSerializer.Deserialize<HashSet<string>>(prior)!;
+            bool IsStock(string value) => shipped.Contains(value.Trim().ReplaceLineEndings("\n"));
+            book=book with {
+                Prompt=IsStock(book.Prompt) ? defaults.Prompt : book.Prompt,
+                ListSets=book.ListSets.Select(set=>
+                    builtins.TryGetValue(set.Name,out var builtin) && IsStock(set.Prompt??book.Prompt)
+                        ? set with {Prompt=builtin.Prompt} : set).ToArray() };
         }
+        if(book.SchemaVersion<5 && book.Model=="gpt-4.1-mini")
+            book=book with {Model="gpt-6-luna"};
         var normalized=book.ListSets.Select(s=>s.Normalize()).ToArray();
         if(normalized.Select(s=>s.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count()!=normalized.Length)
             throw new ArgumentException("List set names must be unique.");
-        book=book with{ListSets=normalized,SchemaVersion=Math.Max(3,book.SchemaVersion)};
+        book=book with{ListSets=normalized,SchemaVersion=Math.Max(6,book.SchemaVersion)};
         return book with{ActiveSet=book.Find(book.ActiveSet).Name};
     }
     public string Save(string path,string expected)

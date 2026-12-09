@@ -39,8 +39,26 @@ try
     var doc=new Document("2025-26","HB 1386","1386","Original Bill",Fixture.Url,"1");
     var scoring=new Scoring(http,text);
     var score=await scoring.ScoreAsync(doc,s,"fixture-key",default);
-    Check(score.Assessment.Score==26 && fake.ScoreCalls==1,"structured score");
+    Check(score.Assessment.Score==86 && fake.ScoreCalls==1,"structured score");
+    var store=new ScoreStore(text.ArchiveRoot);
+    var savedScores=store.Load(doc.Biennium,s);
+    var restoredScore=savedScores[ScoreStore.Key(doc)].Assessment;
+    Check(restoredScore.Direction=="Beneficial" && restoredScore.Score==86 && restoredScore.Evidence.Single()=="A TAX fee applies." && restoredScore.Rationale=="Cost impact","reopen assessment");
+    var changedDoc=doc with{Modified="2"};
+    Result Row(Document d)=>new(d,"",[],[]);
+    Check(ScoreStore.Pending([Row(doc),Row(doc with{BillId="HB 1234"}),Row(changedDoc),Row(changedDoc)],s,savedScores).Single().Document==changedDoc,"skip ignored, saved and duplicate bills");
+    Check(store.Load(doc.Biennium,s with{Prompt="other"}).Count==0 && store.Load(doc.Biennium,s with{Model="other"}).Count==0,"separate prompts and models");
     await api.GetLegislativeStatusChangesByBillIdAsync("2025-26","SHB 1386","2025-01-01","2025-02-01");
+    using var defaultsStream=typeof(ListSettings).Assembly.GetManifestResourceStream("WALeg.defaults.json")!;
+    var defaults=System.Text.Json.JsonSerializer.Deserialize<ListSettings>(defaultsStream,Settings.Json)!;
+    Check(defaults.ListSets.Select(set=>defaults.For(set.Name).Prompt).Distinct().Count()==7,"seven distinct review prompts");
+    var previous=defaults with {SchemaVersion=4,Model="gpt-4.1-mini",Notes=new(){["1386"]="Check costs"}};
+    var luna=ListSettings.Parse(System.Text.Json.JsonSerializer.Serialize(previous,Settings.Json));
+    Check(defaults.Model=="gpt-6-luna" && luna.For().Model==defaults.Model && luna.Notes["1386"]=="Check costs","Luna default and existing profile migration");
+    var customModel=previous with{Model="custom-model"};
+    Check(ListSettings.Parse(System.Text.Json.JsonSerializer.Serialize(customModel,Settings.Json)).Model=="custom-model","keep custom model");
+    await scoring.ScoreAsync(doc,luna.For() with{Prompt=s.Prompt},"fixture-key",default);
+    Check(fake.LastModel=="gpt-6-luna","Responses request uses GPT-6 Luna");
     fake.ArchiveMode=true;
     var first=await Run("sync-prefiled",s);
     Check(first.Last().Message.Contains("2 new revisions, 0 retrieval issues"),"sync includes a blocked bill");
@@ -82,10 +100,9 @@ try
     Check(archive.Count(u=>u.Result!=null)==3 && archive.Any(u=>u.Result?.Document.BillId=="HB 1999"),"offline non-prefiled bill and blacklisted bill");
     Check((await Run("prefiled",s,"2023-24")).All(u=>u.Result==null),"full sync preserves prefiled membership");
     Check((await Run("archive",s with{Whitelist=[]})).Count(u=>u.Result!=null)==1,"other biennium retained");
-    using var defaultsStream=typeof(ListSettings).Assembly.GetManifestResourceStream("WALeg.defaults.json")!;
-    var defaults=System.Text.Json.JsonSerializer.Deserialize<ListSettings>(defaultsStream,Settings.Json)!;
-    Check(defaults.ListSets.Select(set=>defaults.For(set.Name).Prompt).Distinct().Count()==7,"seven distinct review prompts");
-    var older=defaults with {SchemaVersion=3,ListSets=defaults.ListSets.Select(set=>set with {Prompt=set.Name=="Sheriff"?"Custom county review":defaults.Prompt}).ToArray()};
+    using var priorStream=typeof(ListSettings).Assembly.GetManifestResourceStream("WALeg.legacy-prompts.json")!;
+    var stock=System.Text.Json.JsonSerializer.Deserialize<string[]>(priorStream)!;
+    var older=defaults with {SchemaVersion=3,ListSets=defaults.ListSets.Select(set=>set with {Prompt=set.Name=="Sheriff"?"Custom county review":stock[0]}).ToArray()};
     var upgraded=ListSettings.Parse(System.Text.Json.JsonSerializer.Serialize(older,Settings.Json));
     Check(upgraded.For("Taxes").Prompt==defaults.For("Taxes").Prompt && upgraded.For("Sheriff").Prompt=="Custom county review","upgrade only the old generic rubric");
     var legacy=ListSettings.Parse("""{"whitelist":["Tax fee"],"blacklist":["HB 1234"],"prompt":"Review","model":"test"}""");
@@ -189,6 +206,7 @@ static void Check(bool ok,string label){if(!ok)throw new Exception("Failed "+lab
 sealed class Fixture : HttpMessageHandler
 {
     public const string Url="https://lawfilesext.leg.wa.gov/1386.htm";
+    public string? LastModel;
     public int TextCalls,ScoreCalls,DeniedDownloads;
     public bool DenyBillDownloads;
     public bool ArchiveMode,NewText,Offline,PrefilingEnded;
@@ -207,8 +225,10 @@ sealed class Fixture : HttpMessageHandler
         }
         if(url.Host=="api.openai.com"){
             string input=await req.Content!.ReadAsStringAsync(ct);
+            using var payload=System.Text.Json.JsonDocument.Parse(input);
+            LastModel=payload.RootElement.GetProperty("model").GetString();
             if(!input.Contains("A TAX fee applies.")||!input.Contains("municipal costs"))throw new Exception("Missing prompt or text");
-            ScoreCalls++;return Ok("""{"status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"{\"score\":26,\"rationale\":\"Cost impact\",\"evidence\":[\"A TAX fee applies.\"]}"}]}]}""");
+            ScoreCalls++;return Ok("""{"status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"{\"score\":86,\"direction\":\"Beneficial\",\"rationale\":\"Cost impact\",\"evidence\":[\"A TAX fee applies.\"]}"}]}]}""");
         }
         string bill="<Legislation><Biennium>2025-26</Biennium><BillNumber>1386</BillNumber></Legislation>";
         string doc=$"<Document><BillId>HB 1386</BillId><Name>1386</Name><HtmUrl>{Url}</HtmUrl><HtmLastModifiedDate>1</HtmLastModifiedDate></Document>";

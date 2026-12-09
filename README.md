@@ -76,11 +76,17 @@ After a search, click **Export results…** and choose a destination. A new fold
 
 Select a result to see its matched excerpts. Check **Read full text** to see that revision’s complete text. Uncheck it to restore the excerpts. **Copy bill to clipboard** copies the full text of the selected revision in either view.
 
-Each built-in set has an editable prompt in **Edit lists…**. Switching sets loads that prompt. Opening an older profile upgrades the original generic wording and keeps custom prompts. All built-in prompts ask for section references, supporting quotes and a 0–100 concern score.
+Each built-in set has an editable prompt in **Edit lists…**. Switching sets loads that prompt. Opening an older profile upgrades the original generic wording and keeps custom prompts. All built-in prompts ask for section references, supporting quotes and a 0–100 attention score.
 
-In **Concern score**, select a saved prompt from the dropdown or choose **New prompt**. Enter a name and text, then click **Save prompt**. Select a saved prompt, edit its text, and save under the same name to update it. A different name saves a separate copy. The editable text shown in the window is used when scoring. Named prompts are shared across desktop profiles in **%LOCALAPPDATA%/WALeg/prompts.json**; the settings profile supplies its own default.
+In **Attention score**, select a saved prompt from the dropdown or choose **New prompt**. Enter a name and text, then click **Save prompt**. Select a saved prompt, edit its text, and save under the same name to update it. A different name saves a separate copy. The editable text shown in the window is used when scoring. Named prompts are shared across desktop profiles in **%LOCALAPPDATA%/WALeg/prompts.json**; the settings profile supplies its own default.
 
-## Optional concern scoring
+## Optional attention scoring
+
+**Score all bills** in the desktop app reviews the current results. Choose an unfiltered archive search to include the whole biennium. Confirm the bill count before making paid requests. Stop and resume at any time. Each completed report saves in %LOCALAPPDATA%/WALeg/Bills/scores.sqlite3. Searches restore matching reports by bill revision, model and prompt. Ignored bills and saved results are skipped in batches. Single scoring requests a fresh review.
+
+Sort by **Attention** to find consequential changes of either sign. **Effect** shows Beneficial, Harmful, Mixed, Neutral or Unclear. Select a row and open **Attention score** for reasoning and quotes. The prompts separate constitutional questions from natural law judgments.
+
+The default scoring model is **gpt-6-luna**. Older profiles using **gpt-4.1-mini** switch to Luna when loaded. The next profile save records the upgrade.
 
 Set **OPENAI_API_KEY** in the environment of the process that starts WALeg. Use an OpenAI API account with access to the model in settings. An API request may incur charges. Searching the Legislature works independently of scoring.
 

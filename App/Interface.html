@@ -26,7 +26,7 @@ article h3{margin:0;font:600 22px Georgia,serif}article p{margin:6px 0 10px}a{co
 <details><summary>Search settings &amp; scoring prompt</summary>
 <p class="muted">Enter one term or bill number per line. A blank term list includes every eligible bill.</p>
 <div class="grid"><label class="field">Search terms list<textarea id="terms" rows="4"></textarea></label><label class="field">Ignore list<textarea id="blocked" rows="4"></textarea></label><label class="field">Watch list<textarea id="watched" rows="4"></textarea></label></div>
-<label class="field">Concern scoring prompt<textarea id="prompt" rows="3"></textarea></label><label class="field">OpenAI model<input id="model"></label>
+<label class="field">Attention scoring prompt<textarea id="prompt" rows="3"></textarea></label><label class="field">OpenAI model<input id="model"></label>
 <div class="actions"><label class="file">Load settings <input type="file" accept=".json,application/json" id="load"></label><button id="save">Download settings</button><button id="reset">Restore startup settings</button></div>
 <p id="profileStatus" role="status"></p></details>
 <div class="opts"><label><input id="browse" type="checkbox"> Include bills without a search term match</label> <label><input id="watchOnly" type="checkbox"> Watched bills only</label></div>
@@ -90,7 +90,7 @@ function result(u){
   score.disabled=true;out.textContent='Reviewing this bill version…';
   try{
    const res=await post('/score',{documentKey:u.key,profile:profile()});const r=await res.json();if(!res.ok)throw Error(r);
-   out.replaceChildren();child(out,'h3','Concern score '+r.assessment.score+' / 100');child(out,'p',r.assessment.rationale);
+   out.replaceChildren();child(out,'h3','Attention '+r.assessment.score+' / 100 • '+r.assessment.direction);child(out,'p',r.assessment.rationale);
    for(const quote of r.assessment.evidence)child(out,'blockquote',quote);
    child(out,'button','Download assessment').onclick=()=>download(d.name+'-review.json',r);
   }catch(err){out.textContent=err.message;}finally{score.disabled=false;}

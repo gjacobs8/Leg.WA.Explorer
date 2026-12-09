@@ -20,7 +20,7 @@ public sealed record Document(string Biennium, string BillId, string Name, strin
         .ThenByDescending(d=>d.Modified,StringComparer.Ordinal).ThenByDescending(d=>d.Name,StringComparer.Ordinal)
         .ThenByDescending(d=>d.Revision,StringComparer.Ordinal);
 }
-public sealed record Result(Document Document, string Title, List<Hit> Hits, IReadOnlyList<Hearing> Hearings, string Note="");
+public record Result(Document Document, string Title, List<Hit> Hits, IReadOnlyList<Hearing> Hearings, string Note="");
 public sealed record Update(string Kind, string Message, Result? Result = null);
 
 public sealed class Reviewer(LegislatureClient api, BillText texts)

@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.Diagnostics;
+using System.ComponentModel;
 using System.IO;
 using System.Net.Http;
 using System.Text.Json;
@@ -11,12 +12,29 @@ using Washington.Legislature;
 
 namespace WALeg.Desktop;
 
+internal sealed record BillRow : Result, INotifyPropertyChanged
+{
+    public BillRow(Result result) : base(result) {}
+    public event PropertyChangedEventHandler? PropertyChanged;
+    public Report? Review { get; private set; }
+    public string? Effect => Review?.Assessment.Direction;
+    public int? Score => Review?.Assessment.Score;
+    public void Display(Report? review)
+    {
+        Review=review;
+        PropertyChanged?.Invoke(this,new PropertyChangedEventArgs(nameof(Effect)));
+        PropertyChanged?.Invoke(this,new PropertyChangedEventArgs(nameof(Score)));
+    }
+}
+
 public partial class MainWindow : Window
 {
     private readonly HttpClient http=new(){Timeout=TimeSpan.FromMinutes(3)};
     private readonly BillText texts;
     private readonly Reviewer reviewer;
-    private readonly ObservableCollection<Result> rows=[];
+    private readonly ObservableCollection<BillRow> rows=[];
+    private readonly Scoring scoring;
+    private int promptGeneration;
     private const string ProfilePrompt = "Search set prompt";
     private readonly PromptStore promptStore;
     private SortedDictionary<string,string> savedPrompts = new(StringComparer.OrdinalIgnoreCase);
@@ -38,6 +56,7 @@ public partial class MainWindow : Window
         promptStore=new(Path.Combine(data,"prompts.json"));
         texts=new(http,Path.Combine(data,"text"));
         reviewer=new(new LegislatureClient(http),texts);
+        scoring=new Scoring(http,texts);
         Results.ItemsSource=rows;
         FromDate.SelectedDate=Settings.PacificNow.Date;
         Biennium.ItemsSource=Settings.Biennia(DateOnly.FromDateTime(Settings.PacificNow));
@@ -132,7 +151,7 @@ public partial class MainWindow : Window
     private void WatchBill(object sender,RoutedEventArgs e)=>Classify(sender,true);
     private void Classify(object sender,bool watch)
     {
-        if(lists==null || sender is not MenuItem item || ItemsControl.ItemsControlFromItemContainer(item) is not ContextMenu menu ||
+        if(active!=null || lists==null || sender is not MenuItem item || ItemsControl.ItemsControlFromItemContainer(item) is not ContextMenu menu ||
             menu.PlacementTarget is not DataGridRow {Item:Result row})return;
         var set=lists.Find(lists.ActiveSet);
         string num=Settings.BillNumber(row.Document.BillId);
@@ -228,11 +247,11 @@ public partial class MainWindow : Window
     {
         if(active!=null)return;
         using var token=new CancellationTokenSource();active=token;
-        ExportNotesButton.IsEnabled=SetActions.IsEnabled=SearchButton.IsEnabled=Scope.IsEnabled=Biennium.IsEnabled=SyncButton.IsEnabled=ProfileButton.IsEnabled=ScoreButton.IsEnabled=false;StopButton.IsEnabled=true;
+        PromptActions.IsEnabled=Prompt.IsEnabled=ScoreAllButton.IsEnabled=ExportNotesButton.IsEnabled=SetActions.IsEnabled=SearchButton.IsEnabled=Scope.IsEnabled=Biennium.IsEnabled=SyncButton.IsEnabled=ProfileButton.IsEnabled=ScoreButton.IsEnabled=false;StopButton.IsEnabled=true;
         try {await action(token.Token);}
         catch(OperationCanceledException) when(token.IsCancellationRequested){Status.Text="Stopped.";}
         catch(Exception ex){Status.Text=ex.Message;Log.AppendText(ex.Message+Environment.NewLine);}
-        finally{active=null;ExportNotesButton.IsEnabled=SetActions.IsEnabled=SearchButton.IsEnabled=Scope.IsEnabled=Biennium.IsEnabled=SyncButton.IsEnabled=ProfileButton.IsEnabled=ScoreButton.IsEnabled=true;StopButton.IsEnabled=false;}
+        finally{active=null;PromptActions.IsEnabled=Prompt.IsEnabled=ScoreAllButton.IsEnabled=ExportNotesButton.IsEnabled=SetActions.IsEnabled=SearchButton.IsEnabled=Scope.IsEnabled=Biennium.IsEnabled=SyncButton.IsEnabled=ProfileButton.IsEnabled=ScoreButton.IsEnabled=true;StopButton.IsEnabled=false;}
     }
     private void Stop(object sender,RoutedEventArgs e)=>active?.Cancel();
     private void UpdateSyncLabel(bool syncing=false)
@@ -281,12 +300,18 @@ public partial class MainWindow : Window
         var query=new Search(mode,(string)Biennium.SelectedItem,DateOnly.FromDateTime(FromDate.SelectedDate??Settings.PacificNow),
             mode=="hearings"?int.Parse(Days.Text):14,string.IsNullOrWhiteSpace(Bill.Text)?null:Bill.Text.Trim(),Browse.IsChecked==true,WatchOnly.IsChecked==true,IncludeIgnored:IncludeIgnored.IsChecked==true);
         rows.Clear();resultSet=lists!.ActiveSet;Log.Clear();Status.Text="Searching…";
+        var scoringProfile=profile with{Prompt=Prompt.Text};
+        var saved=await Task.Run(()=>scoring.Scores.Load(query.Biennium,scoringProfile),ct);
         var refresh=Stopwatch.StartNew();
         await foreach(var u in ReadInBackground(reviewer.RunAsync(query,profile,ct),ct))
         {
             Show(u);
             if(u.Result is {} row && (query.IncludeIgnored || !settings!.Blacklist.Contains(Settings.BillNumber(row.Document.BillId))))
-                rows.Add(row);
+            {
+                var item=new BillRow(row);
+                item.Display(saved.GetValueOrDefault(ScoreStore.Key(row.Document)));
+                rows.Add(item);
+            }
             if(refresh.ElapsedMilliseconds>=60)
             {
                 await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.Background);
@@ -302,8 +327,7 @@ public partial class MainWindow : Window
     private async void Selection(object sender,SelectionChangedEventArgs e)
     {
         if(Details==null)return;
-        report=null;
-        AssessmentText.Clear();
+        DisplayAssessment();
         FullText.IsEnabled=Results.SelectedItem is Result;
         CopyButton.IsEnabled=FullText.IsEnabled && !copying;
         await RefreshDetails();
@@ -389,13 +413,85 @@ public partial class MainWindow : Window
     {
         try{if(Results.SelectedItem is Result r) Open(BillText.OfficialUri(r.Document.Url).AbsoluteUri);}catch(Exception ex){Status.Text=ex.Message;}
     }
+    private void DisplayAssessment()
+    {
+        report=(Results.SelectedItem as BillRow)?.Review;
+        AssessmentText.Text=report==null ? "" :
+            $"{report.Assessment.Score}/100  •  {report.Assessment.Direction}  •  {report.Model}  •  {report.Created.ToLocalTime():g}\n\n"+
+            report.Assessment.Rationale+"\n\n"+string.Join("\n\n",report.Assessment.Evidence.Select(e=>"“"+e+"”"));
+    }
+
+    private async void PromptChanged(object sender,TextChangedEventArgs e)
+    {
+        int generation=++promptGeneration;
+        if(rows.Count==0 || settings==null)return;
+        foreach(var item in rows)item.Display(null);
+        DisplayAssessment();
+        await Task.Delay(300);
+        if(generation!=promptGeneration || active!=null || rows.Count==0)return;
+        try
+        {
+            var profile=settings with{Prompt=Prompt.Text};
+            var period=rows[0].Document.Biennium;
+            var stored=await Task.Run(()=>scoring.Scores.Load(period,profile));
+            if(generation==promptGeneration && active==null)ApplyScores(stored);
+        }
+        catch(Exception ex){Status.Text=ex.Message;}
+    }
+
+    private void ApplyScores(Dictionary<string,Report> stored)
+    {
+        foreach(var item in rows)item.Display(stored.GetValueOrDefault(ScoreStore.Key(item.Document)));
+        DisplayAssessment();
+    }
+
+    private Settings ScoreProfile()
+    {
+        if(settings==null || string.IsNullOrWhiteSpace(Prompt.Text))throw new ArgumentException("Select a scoring prompt first.");
+        return settings with{Prompt=Prompt.Text};
+    }
+
+    private async Task Evaluate(BillRow row,Settings profile,CancellationToken ct)
+    {
+        var saved=await scoring.ScoreAsync(row.Document,profile,Environment.GetEnvironmentVariable("OPENAI_API_KEY"),ct);
+        row.Display(saved);
+        if(ReferenceEquals(Results.SelectedItem,row))DisplayAssessment();
+    }
+
     private async void Score(object sender,RoutedEventArgs e)=>await Work(async ct=>{
-        if(Results.SelectedItem is not Result r || settings==null)throw new ArgumentException("Select a bill version and settings.");
-        if(string.IsNullOrWhiteSpace(Prompt.Text))throw new ArgumentException("Enter or select a scoring prompt.");
-        Status.Text="Requesting concern score…";
-        var scored=await new Scoring(http,texts).ScoreAsync(r.Document,settings with{Prompt=Prompt.Text},Environment.GetEnvironmentVariable("OPENAI_API_KEY"),ct);
-        if(ReferenceEquals(Results.SelectedItem,r)){report=scored;AssessmentText.Text=JsonSerializer.Serialize(report,Settings.Json);}
-        Status.Text=$"{r.Document.BillId}: {scored.Assessment.Score}/100";
+        if(Results.SelectedItem is not BillRow row)throw new ArgumentException("Select a bill version first.");
+        Status.Text="Requesting attention score…";
+        await Evaluate(row,ScoreProfile(),ct);
+        Status.Text=$"{row.Document.BillId}: {row.Score}/100 • {row.Effect} saved.";
+    });
+
+    private async void ScoreAll(object sender,RoutedEventArgs e)=>await Work(async ct=>{
+        if(rows.Count==0){Status.Text="Search for bills first.";return;}
+        var profile=ScoreProfile();
+        string period=rows[0].Document.Biennium;
+        var stored=await Task.Run(()=>scoring.Scores.Load(period,profile),ct);
+        ApplyScores(stored);
+        var pending=ScoreStore.Pending(Results.Items.OfType<BillRow>(),profile,stored).Cast<BillRow>().ToArray();
+        if(pending.Length==0){Status.Text="All eligible bills already have saved scores for this prompt and model.";return;}
+        if(string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("OPENAI_API_KEY")))
+            throw new InvalidOperationException("Set OPENAI_API_KEY before starting WALeg.");
+        string message=$"Send {pending.Length} of {rows.Count} listed bills to OpenAI using {profile.Model} and the current prompt?\n\n"+
+            $"{resultSet} • {period}\nAPI charges apply. Ignored bills and matching saved scores are skipped. You can stop and resume.";
+        if(MessageBox.Show(this,message,"Score all bills",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
+        int completed=0,failed=0;
+        foreach(var row in pending)
+        {
+            ct.ThrowIfCancellationRequested();
+            Status.Text=$"Scoring {completed+failed+1} of {pending.Length} • {row.Document.BillId} • {completed} saved";
+            try { await Evaluate(row,profile,ct); completed++; }
+            catch(Exception ex) when(!ct.IsCancellationRequested && (ex is IOException or JsonException ||
+                ex is HttpRequestException {StatusCode:System.Net.HttpStatusCode.RequestEntityTooLarge}))
+            {
+                failed++;
+                Show(new("warning",$"{row.Document.BillId}: {ex.Message}"));
+            }
+        }
+        Show(new("done",$"Saved {completed} assessments. Skipped {rows.Count-pending.Length}. Failed {failed}."));
     });
     private void SaveScore(object sender,RoutedEventArgs e)
     {
