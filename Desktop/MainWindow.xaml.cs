@@ -325,6 +325,8 @@ public partial class MainWindow : Window
     }
     private async void SearchClick(object sender,RoutedEventArgs e){
         if(HasAdvanced){await Work(Refine);return;}
+        if(active!=null)return;
+        RestoreOriginalRows();
         await Work(SearchSelected);
     }
     private async Task SearchSelected(CancellationToken ct)

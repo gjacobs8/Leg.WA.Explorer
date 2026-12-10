@@ -74,7 +74,8 @@ function setProfile(s){
  el('prompt').value=book.prompt;el('model').value=book.model;showSet();clearResults();periodView(el('bien').value);
 }
 let visibleRows=[],custom=false,stamp;
-function clearResults(){visibleRows=[];el('notes').close();exportRows=[];el('export').disabled=true;el('results').replaceChildren();}
+let expressionApplied=false;
+function clearResults(){expressionApplied=false;visibleRows=[];el('notes').close();exportRows=[];el('export').disabled=true;el('results').replaceChildren();}
 el('sets').onchange=()=>{profile();book.activeSet=el('sets').value;showSet();run(mode);};
 el('newSet').onclick=()=>{const name=window.prompt('New set name')?.trim();if(!name)return;
  if(book.listSets.some(s=>s.name.toLowerCase()===name.toLowerCase())){el('profileStatus').textContent='Name already exists.';return;}
@@ -200,23 +201,34 @@ async function openNotes(u,update){
  }catch(err){history.textContent=err.message;}
 }
 el('refine').onclick=async()=>{
+ const expression=el('expression').value.trim();
+ const empty=!expression && !el('sponsor').value.trim() && !el('committee').value.trim() && el('part').selectedIndex===0 && !el('altered').checked;
+ if(empty || (expressionApplied && !expression))restoreRows();
+ if(empty)return;
  const current=visibleRows.filter(x=>!x.a.hidden);
  if(!current.length){el('status').textContent='No displayed bills. Clear advanced or run a set search.';return;}
  el('refine').disabled=true;
  try{
-  const keys=new Set(await jsonPost('/refine',{keys:current.map(x=>x.u.key),expression:el('expression').value,part:el('part').selectedIndex,sponsor:el('sponsor').value,committee:el('committee').value,altered:el('altered').checked}));
+  const keys=new Set(await jsonPost('/refine',{keys:current.map(x=>x.u.key),expression,part:el('part').selectedIndex,sponsor:el('sponsor').value,committee:el('committee').value,altered:el('altered').checked}));
+  if(!visibleRows.includes(current[0]))return;
+  expressionApplied=!!expression;
   for(const {a,u} of current)a.hidden=!keys.has(u.key);
   el('status').textContent=keys.size+' of '+current.length+' displayed bills';el('export').disabled=!keys.size;
  }catch(err){el('status').textContent=err.message;}finally{el('refine').disabled=false;}
 };
-el('restore').onclick=()=>{
+function restoreRows(){
+ expressionApplied=false;
  for(const {a} of visibleRows)a.hidden=false;
+ el('status').textContent=visibleRows.length+' bills';el('export').disabled=!visibleRows.length;
+}
+el('restore').onclick=()=>{
+ restoreRows();
  for(const id of ['expression','sponsor','committee'])el(id).value='';
- el('part').selectedIndex=0;el('status').textContent=visibleRows.length+' bills';el('export').disabled=!visibleRows.length;
+ el('part').selectedIndex=0;
 };
 el('expression').onkeydown=e=>{if(e.key==='Enter')el('refine').click();};
 for(const [id,help] of Object.entries({
- sets:'Switch topics and reload results. All Bills has no required keywords.',altered:'Search additions, deletions and complete new sections only.',search:'Load the selected search set and scope.',watchOnly:'Restrict to the current set’s watch list.',sync:'Download new bills and preserve earlier versions.',refine:'Filter only the visible results. Repeat to narrow further.',restore:'Restore all rows from the last search.',expression:'Combine terms with AND, OR and NOT.',sponsor:'Find a sponsor by name in loaded records.',committee:'Match committee or status in loaded records.',effect:'Your selection takes priority. The original AI report remains available.',export:'Export visible results and saved scores.',exportNotes:'Export archived bills with notes for this biennium.',save:'Download the lists, notes and prompts as JSON.',bien:'Select the legislative biennium.',part:'Choose which part of the bill to search.'}))el(id).title=help;
+ sets:'Switch topics and reload results. All Bills has no required keywords.',altered:'Search additions, deletions and complete new sections only.',search:'Load the selected search set and scope.',watchOnly:'Restrict to the current set’s watch list.',sync:'Download new bills and preserve earlier versions.',refine:'Filter only the visible results. Repeat to narrow further. Submit empty fields to restore the list.',restore:'Restore all rows from the last search.',expression:'Combine terms with AND, OR and NOT.',sponsor:'Find a sponsor by name in loaded records.',committee:'Match committee or status in loaded records.',effect:'Your selection takes priority. The original AI report remains available.',export:'Export visible results and saved scores.',exportNotes:'Export archived bills with notes for this biennium.',save:'Download the lists, notes and prompts as JSON.',bien:'Select the legislative biennium.',part:'Choose which part of the bill to search.'}))el(id).title=help;
 
 function post(url,data,signal){return fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data),signal});}
 el('cancel').onclick=()=>controller?.abort();

@@ -10,16 +10,19 @@ public partial class MainWindow
     private HashSet<string>? narrowed;
     private string initialFilter="",initialSelection="";
     private Search? lastQuery;
+    private bool expressionApplied;
     private bool HasAdvanced=>Part.SelectedIndex>0 || new[]{Expr.Text,BySponsor.Text,ByCommittee.Text}.Any(x=>!string.IsNullOrWhiteSpace(x));
     private async void RefineClick(object sender,RoutedEventArgs e)=>await Work(Refine);
     private async void ExpressionKey(object sender,KeyEventArgs e){
         if(e.Key==Key.Enter){e.Handled=true;await Work(Refine);}
     }
     private async Task Refine(CancellationToken ct){
+        var search=new DisplayedSearch(Expr.Text,Part.SelectedIndex,BySponsor.Text,ByCommittee.Text,AlteredOnly.IsChecked==true);
+        // Reset before the zero-row guard. An empty grid may itself be the result of a refinement.
+        if(search.RestoresOriginal(expressionApplied))RestoreOriginalRows();
+        if(search.IsEmpty)return;
         var visible=Results.Items.OfType<BillRow>().ToArray();
         if(visible.Length==0){Status.Text="No displayed bills. Clear Advanced or load a search set first.";return;}
-        if(!HasAdvanced && AlteredOnly.IsChecked!=true){Status.Text="Enter an expression, sponsor or committee, or select added or deleted text.";return;}
-        var search=new DisplayedSearch(Expr.Text,Part.SelectedIndex,BySponsor.Text,ByCommittee.Text,AlteredOnly.IsChecked==true);
         var key=Choice?.SelectionKey;
         var filter=Filter;
         var directory=journal.Read<Person>(Period+"/people");
@@ -37,14 +40,20 @@ public partial class MainWindow
         },ct);
         ct.ThrowIfCancellationRequested();
         if(narrowed==null){initialFilter=filter;initialSelection=key??"";}
+        expressionApplied=search.HasExpression;
         narrowed=matches;Dashboard();RestoreSelection(key,filter);
         Status.Text=$"{Results.Items.Count} of {visible.Length} displayed bills • Clear Advanced to restore the original list.";
     }
     private void ClearAdvancedClick(object sender,RoutedEventArgs e){if(active==null)ClearAdvanced();}
     private void ClearAdvanced(){
         Expr.Clear();BySponsor.Clear();ByCommittee.Clear();Part.SelectedIndex=0;
-        if(narrowed==null)return;
+        RestoreOriginalRows();
+    }
+    private void RestoreOriginalRows(){
+        expressionApplied=false;
+        if(narrowed==null){Status.Text=$"{Results.Items.Count} displayed bills";return;}
         narrowed=null;Dashboard();SetFilter(initialFilter);RestoreSelection(initialSelection,initialFilter);
+        Status.Text=$"{Results.Items.Count} displayed bills • Advanced search cleared.";
     }
     private void BillDoubleClick(object sender,MouseButtonEventArgs e){
         if(e.ChangedButton!=MouseButton.Left || e.OriginalSource is not DependencyObject source)return;

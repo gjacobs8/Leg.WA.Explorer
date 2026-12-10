@@ -7,6 +7,17 @@ namespace WALeg.Tests;
 
 public class BillReadingTests
 {
+    [Theory]
+    [InlineData("",false,"",true,true)]
+    [InlineData("   ",true,"",true,true)]
+    [InlineData("tax",true,"",false,false)]
+    [InlineData("",true,"Berry",true,false)]
+    [InlineData("",false,"Berry",false,false)]
+    public void ClearingExpressionRestoresBeforeApplyingRemainingFilters(string text,bool previous,string sponsor,bool restore,bool empty){
+        var search=new DisplayedSearch(text,0,sponsor,"");
+        Assert.Equal(restore,search.RestoresOriginal(previous));
+        Assert.Equal(empty,search.IsEmpty);
+    }
     static readonly Person[] Members=[
         new("1","Peter Abbarno","House","R","20",""),
         new("2","Liz Berry","House","D","36",""),
