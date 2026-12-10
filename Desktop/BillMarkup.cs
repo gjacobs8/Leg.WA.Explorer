@@ -9,13 +9,13 @@ namespace WALeg.Desktop;
 
 internal static class BillMarkup
 {
-    internal static string BillHtml(string source)
+    internal static string BillHtml(string source,string sponsors="")
     {
         var document=new HtmlParser().ParseDocument(source);
         var output=new StringBuilder();
         void Render(INode node)
         {
-            if(node is IText text){output.Append(WebUtility.HtmlEncode(text.Data));return;}
+            if(node is IText text){output.Append(WebUtility.HtmlEncode(WALeg.Review.SponsorIndex.Annotate(text.Data,sponsors)));return;}
             if(node is not IElement element)return;
             var tag=element.LocalName;
             if(tag is "style" or "script" or "iframe" or "object")return;

@@ -8,7 +8,7 @@ using Microsoft.Data.Sqlite;
 
 namespace WALeg.Review;
 
-public record PeriodData(Dictionary<string,string> Notes,Dictionary<string,string[]> Watch,Dictionary<string,string[]> Ignore);
+public record PeriodData(Dictionary<string,string> Notes,Dictionary<string,string[]> Watch,Dictionary<string,string[]> Ignore, Dictionary<string,string>? Effects=null);
 public record Assignment(string Position="Undecided",string Priority="Normal",string Reviewer="",string Stage="Unreviewed",string Next="",string Due="",bool Submitted=false,string Private="",string Public="",string Version="");
 public record Suppression(string Revision,string? Fingerprint);
 public record MonitorPrefs(string Frequency="Off",int Threshold=80,string District="",string[]? Events=null,string SessionStart="",string Cutoffs="");
@@ -44,11 +44,12 @@ public static class Civic
     public static string Digest(string s)=>Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(s)));
     public static string Fingerprint(string s)=>Digest(Regex.Replace(s,@"\s+"," ").Trim());
     public static string BillUrl(Document doc)=>$"https://app.leg.wa.gov/billsummary/?BillNumber={Settings.BillNumber(doc.BillId)}&Year={doc.Biennium[..4]}";
-    public static string Mark(string html)
+    public static string Mark(string html,bool boundaries=false)
     {
         var dom=new HtmlParser().ParseDocument(html);
         var result=new StringBuilder();
         void Visit(INode node){
+            if(boundaries && node is IComment comment && comment.Data.Contains("BeginningSection",StringComparison.OrdinalIgnoreCase))result.Append('\u001e');
             if(node is IText text){result.Append(text.Data);return;}
             if(node is not IElement e || e.LocalName is "script" or "style" or "iframe" or "object")return;
             var style=(e.GetAttribute("style")??"").ToLowerInvariant();

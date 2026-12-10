@@ -6,7 +6,7 @@ using Washington.Legislature;
 
 namespace WALeg.Review;
 
-public sealed record Search(string Mode, string Biennium, DateOnly From, int Days = 14, string? Bill = null, bool Browse = false, bool WatchOnly = false, string? ExactRevision = null, bool IncludeIgnored = false, string? ExactName = null);
+public sealed record Search(string Mode, string Biennium, DateOnly From, int Days = 14, string? Bill = null, bool Browse = false, bool WatchOnly = false, string? ExactRevision = null, bool IncludeIgnored = false, string? ExactName = null,bool AlteredOnly=false,bool ShowSponsors=false);
 public sealed record Hearing(string TimePacific, string Committee, string Room, string AgendaNote, string AgendaBillId,string Kind="Public",string AgendaId="")
 {
     public DateTime Start=>DateTime.Parse(TimePacific,CultureInfo.InvariantCulture);
@@ -27,18 +27,65 @@ public sealed record Document(string Biennium, string BillId, string Name, strin
         .ThenByDescending(d=>d.Modified,StringComparer.Ordinal).ThenByDescending(d=>d.Name,StringComparer.Ordinal)
         .ThenByDescending(d=>d.Revision,StringComparer.Ordinal);
 }
-public record Result(Document Document, string Title, List<Hit> Hits, IReadOnlyList<Hearing> Hearings, string Note=""){ public bool Participation {get;init;} }
+public record Result(Document Document, string Title, List<Hit> Hits, IReadOnlyList<Hearing> Hearings, string Note=""){ [System.Text.Json.Serialization.JsonIgnore] internal string? Header {get;init;} public string Party {get;init;}="—"; public string SponsorLine {get;init;}=""; public bool Participation {get;init;} public string? HumanEffect {get;init;} }
 public sealed record Update(string Kind, string Message, Result? Result = null);
 
 public sealed class Reviewer(LegislatureClient api, BillText texts)
 {
+    public BillText Texts=>texts;
     public BillArchive Archive { get; } = new(api,texts);
     private static readonly XNamespace N = LegislatureClient.Namespace;
     private static string Field(XElement e, string name) => ((string?)e.Element(N + name) ?? "").Trim();
     private static IEnumerable<XElement> Rows(XDocument xml) => xml.Root!.Elements();
     private static string Date(DateOnly d) => d.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
-    public async IAsyncEnumerable<Update> RunAsync(Search q, Settings settings,
+    public async IAsyncEnumerable<Update> RunAsync(Search q,Settings settings,[EnumeratorCancellation] CancellationToken ct=default)
+    {
+        SponsorIndex? index=null;
+        var matcher=new TermMatcher(settings.Whitelist);
+        int count=0;
+        await foreach(var u in CoreAsync(q,settings,ct)){
+            if(u.Result is not {} row){
+                yield return q.AlteredOnly && u.Kind=="done"?new("done",$"{count} bills matched changed text."):u;
+                continue;
+            }
+            string? warning=null;
+            if(q.AlteredOnly){
+                try{
+                    var changes=BillReading.Changes(await texts.ReadHtmlAsync(row.Document,ct));
+                    var hits=matcher.Find(changes);
+                    if(changes.Length==0 || settings.Whitelist.Length>0 && hits.Count==0)continue;
+                    row=row with{Hits=hits};
+                }catch(Exception ex) when(!ct.IsCancellationRequested){warning=ex.Message;}
+                if(warning!=null){yield return new("warning",row.Document.BillId+" • "+warning);continue;}
+            }
+            if(q.ShowSponsors){
+                if(index==null){
+                    var journal=new Journal(texts.ArchiveRoot);
+                    string period=row.Document.Biennium;
+                    var roster=journal.Read<Person>(period+"/people");
+                    if(roster.Count==0){
+                        using var timeout=CancellationTokenSource.CreateLinkedTokenSource(ct);
+                        timeout.CancelAfter(TimeSpan.FromSeconds(5));
+                        try{
+                            roster=(await new ActivityFeed(api).Directory(period,timeout.Token)).ToDictionary(x=>x.Id);
+                            journal.Write(period+"/people",roster,true);
+                        }catch(Exception ex) when(!ct.IsCancellationRequested){warning="Sponsor roster unavailable • "+ex.Message;}
+                    }
+                    index=new(roster.Values,journal.Read<Person[]>(period+"/sponsors"));
+                }
+                try{
+                    var info=row.Header is {} header?index.Describe(header,Settings.BillNumber(row.Document.BillId)):await index.Read(texts,row.Document,ct);
+                    row=row with{Party=info.Party,SponsorLine=info.Line};
+                }catch(Exception ex) when(!ct.IsCancellationRequested){warning=row.Document.BillId+" • "+ex.Message;}
+                if(warning!=null)yield return new("warning",warning);
+            }
+            count++;
+            yield return u with{Result=row with{Header=null,HumanEffect=settings.Effects.GetValueOrDefault(Settings.BillNumber(row.Document.BillId))}};
+        }
+    }
+
+    private async IAsyncEnumerable<Update> CoreAsync(Search q, Settings settings,
         [EnumeratorCancellation] CancellationToken ct = default)
     {
         if (q.Mode!="sync-prefiled" && (q.Biennium.Length != 7 || !int.TryParse(q.Biennium[..4], out var year) || year < 1991 ||

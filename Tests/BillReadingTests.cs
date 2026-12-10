@@ -1,0 +1,82 @@
+using System.IO;
+using WALeg.Review;
+using WALeg.Desktop;
+using Xunit;
+
+namespace WALeg.Tests;
+
+public class BillReadingTests
+{
+    static readonly Person[] Members=[
+        new("1","Peter Abbarno","House","R","20",""),
+        new("2","Liz Berry","House","D","36",""),
+        new("3","Alex Berry","Senate","R","17","")];
+    [Theory]
+    [InlineData("ByRepresentatives Berry and Abbarno","Both","Berry (D) LD 36, Abbarno (R) LD 20")]
+    [InlineData("By Representative Abbarno","R","Abbarno (R) LD 20")]
+    [InlineData("By Senator Berry","R","Berry (R) LD 17")]
+    [InlineData("By House Committee (originally sponsored by Representatives Berry)","D","Berry (D) LD 36")]
+    [InlineData("By Representatives Berry and Unknown","—","Unknown")]
+    [InlineData("By House Committee","—","")]
+    public void SponsorParty(string header,string party,string name){
+        var info=new SponsorIndex(Members).Describe(header+"\nRead first time","1001");
+        Assert.Equal(party,info.Party);
+        Assert.Contains(name,info.Line);
+        Assert.Equal("Harvest berry crops",SponsorIndex.Annotate("Harvest berry crops",info.Line));
+    }
+    [Fact]
+    public void ConflictingNamesRequireOfficialIds(){
+        Person[] roster=[..Members,new("4","Lee Berry","House","R","6","")];
+        Assert.Equal("—",new SponsorIndex(roster).Describe("By Representative Berry","1001").Party);
+        var index=new SponsorIndex(roster,new(){["1001"]=[Members[1] with{Party="",District=""}]});
+        var info=index.Describe("By Representative Berry","1001");
+        Assert.Equal("D",info.Party);
+        Assert.Equal("Representative Berry (D) LD 36",SponsorIndex.Annotate("Representative Berry",info.Line));
+    }
+    const string Html="""
+        <div>Title ignored</div>
+        <div><!-- field: BeginningSection --><span style="text-decoration:underline;">NEW SECTION.</span> Sec. 1. First clause</div>
+        <div>Entirely new paragraph</div>
+        <div><!-- field: BeginningSection -->Sec. 2. Existing law with <u>higher rate</u> and <del>lower rate</del></div>
+        """;
+    [Fact]
+    public void SectionsStopAtNextAmendment(){
+        var all=BillReading.Changes(Html);
+        Assert.Contains("Entirely new paragraph",all);Assert.Contains("First clause",all);
+        Assert.Contains("higher rate",all);Assert.Contains("lower rate",all);
+        Assert.DoesNotContain("Title ignored",all);Assert.DoesNotContain("Existing law",all);
+        Assert.DoesNotContain("lower rate",BillReading.Changes(Html,1));
+        Assert.Equal("lower rate",BillReading.Changes(Html,2));
+        Assert.Empty(BillReading.Changes("<div>Unchanged</div>"));
+    }
+    [Fact]
+    public async Task DisplayedSearchReadsOnlyTheProvidedDocument(){
+        string dir=Directory.CreateTempSubdirectory().FullName;
+        try{
+            using var http=new System.Net.Http.HttpClient();
+            var texts=new BillText(http,dir,dir);
+            var doc=new Document("2025-26","HB 1001","1001","Original Bill","","","123T456Z-12345678");
+            Directory.CreateDirectory(Path.GetDirectoryName(texts.SnapshotFile(doc,"bill.html"))!);
+            File.WriteAllText(texts.SnapshotFile(doc,"bill.html"),Html);
+            File.WriteAllText(texts.SnapshotFile(doc,"bill.txt"),BillText.Extract(Html));
+            Task<bool> Match(string term,bool changed)=>new DisplayedSearch(term,0,"Berry","budget",changed)
+                .MatchesAsync(texts,doc,"Rep. Berry","Budget",default);
+            Assert.True(await Match("Existing",false));Assert.False(await Match("Existing",true));
+            Assert.True(await Match("paragraph AND higher",true));
+        }finally{Directory.Delete(dir,true);}
+    }
+    [Fact]
+    public void OverrideIsSharedWithinPeriodAndCanRevert(){
+        var profile=new ListSettings("A",[new("A",[],[],[]),new("B",[],[],[])],"review","test")
+            .At("2025-26").WithEffect("HB 1001","Mixed");
+        Assert.Equal("Mixed",profile.For("B").Effects["1001"]);
+        var next=profile.At("2027-28");
+        Assert.Empty(next.Effects);Assert.Equal("Mixed",next.At("2025-26").Effects["1001"]);
+        Assert.Empty(profile.WithEffect("1001",null).Effects);
+        Assert.Throws<ArgumentException>(()=>profile.WithEffect("1001","Other"));
+        var doc=new Document("2025-26","HB 1001","1001","Original Bill","","");
+        var row=new BillRow(new Result(doc,"",[],[]){HumanEffect="Mixed"});
+        row.Display(new(doc,"","",DateTimeOffset.Now,new(68,"Beneficial","Reason",[])));
+        Assert.Equal("Mixed",row.Effect);Assert.Equal(68,row.Score);Assert.Equal("Beneficial",row.Review!.Assessment.Direction);
+    }
+}

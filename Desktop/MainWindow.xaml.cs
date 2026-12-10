@@ -94,7 +94,7 @@ public partial class MainWindow : Window
         updatingSets=true;
         try{Sets.ItemsSource=book.ListSets.Select(s=>s.Name).ToArray();Sets.SelectedItem=book.ActiveSet;}
         finally{updatingSets=false;}
-        if(clearResults){rows.Clear();Cards.Children.Clear();Health.Text="";Inbox.Clear();resultSet=book.ActiveSet;RefreshPrompts(ProfilePrompt); Prompt.Text=settings.Prompt;}
+        if(clearResults){ClearAdvanced();rows.Clear();Cards.Children.Clear();Health.Text="";Inbox.Clear();resultSet=book.ActiveSet;RefreshPrompts(ProfilePrompt); Prompt.Text=settings.Prompt;}
     }
 
     private bool SaveLists(ListSettings book,bool clearResults)
@@ -145,6 +145,9 @@ public partial class MainWindow : Window
         watch.Click+=WatchBill;
         menu.Items.Add(ignore);
         menu.Items.Add(watch);
+        var notes=new MenuItem{Header="View all notes…",ToolTip="Read your notes and every saved AI review for this bill and biennium."};
+        notes.Click+=(_,_)=>{if(e.Row.Item is BillRow r)ShowNotes(r);};
+        menu.Items.Add(notes);
         var restore=new MenuItem{Header="Restore ignored bill"};restore.Click+=Restore;menu.Items.Add(restore);
         var changes=new MenuItem{Header="View changes…"};
         changes.Click+=async (_,_)=>{if(e.Row.Item is Result item)await ViewChanges(item);};
@@ -160,13 +163,16 @@ public partial class MainWindow : Window
         var set=lists.Find(lists.ActiveSet);
         string num=Settings.BillNumber(row.Document.BillId);
         var duration=new ComboBox{ItemsSource=new[]{"This version","Until substantive change","Entire biennium"},SelectedIndex=0};
-        var note=new TextBox{Text=lists.Notes.GetValueOrDefault(num,"")};
-        if(!ReviewDialogs.Ask(this,watch?"Add to watch list":"Add to ignore list",watch?[("Shared note",note)]:[("Shared note",note),("Ignore for",duration)]))return;
+        var note=Field(lists.Notes.GetValueOrDefault(num,""),true);
+        var effect=Pick(["Use AI assessment",..Scoring.Effects],lists.Effects.GetValueOrDefault(num)??"Use AI assessment");
+        effect.ToolTip="Your effect applies across sets for this bill and biennium. The AI attention score stays unchanged.";
+        if(!ReviewDialogs.Ask(this,watch?"Add to watch list":"Add to ignore list",watch?[("Shared note",note),("Reviewer effect • overrides AI",effect)]:[("Shared note",note),("Ignore for",duration)]))return;
         if(!watch && duration.SelectedIndex<2){
             await Suppress(row,duration.SelectedIndex==1,note.Text);return;
         }
         SetSuppression(num,null);
-        if(!SaveLists(lists.WithSet(set.Name,set.Classify(num,watch),new Dictionary<string,string>{[num]=note.Text}),false))return;
+        var updated=watch?lists.WithEffect(num,effect.SelectedIndex==0?null:(string)effect.SelectedItem):lists;
+        if(!SaveLists(updated.WithSet(set.Name,set.Classify(num,watch),new Dictionary<string,string>{[num]=note.Text}),false))return;
         await Work(SearchSelected);
         Status.Text=$"{row.Document.BillId} added to the {(watch?"watch":"ignore")} list in {set.Name}.";
     }
@@ -317,13 +323,16 @@ public partial class MainWindow : Window
         }
         finally { UpdateSyncLabel(); }
     }
-    private async void SearchClick(object sender,RoutedEventArgs e)=>await Work(SearchSelected);
+    private async void SearchClick(object sender,RoutedEventArgs e){
+        if(HasAdvanced){await Work(Refine);return;}
+        await Work(SearchSelected);
+    }
     private async Task SearchSelected(CancellationToken ct)
     {
         var profile=settings??throw new InvalidOperationException("Select a valid settings file.");
         string mode=modes[Scope.SelectedIndex];
         var query=new Search(mode,(string)Biennium.SelectedItem,DateOnly.FromDateTime(FromDate.SelectedDate??Settings.PacificNow),
-            mode is "hearings" or "executive"?int.Parse(Days.Text):14,string.IsNullOrWhiteSpace(Bill.Text)?null:Bill.Text.Trim(),Browse.IsChecked==true,WatchOnly.IsChecked==true,IncludeIgnored:IncludeIgnored.IsChecked==true);
+            mode is "hearings" or "executive"?int.Parse(Days.Text):14,string.IsNullOrWhiteSpace(Bill.Text)?null:Bill.Text.Trim(),false,WatchOnly.IsChecked==true,IncludeIgnored:IncludeIgnored.IsChecked==true,AlteredOnly:AlteredOnly.IsChecked==true,ShowSponsors:true);
         await Populate(query,profile,ct);
     }
     private void Show(Update u)
@@ -356,7 +365,7 @@ public partial class MainWindow : Window
         if(Results.SelectedItem is not Result r)return;
         if(FullText.IsChecked!=true)
         {
-            Details.Text=string.Join("\n\n",new[]{r.Document.BillId+" • "+r.Document.Name,r.Title}
+            Details.Text=string.Join("\n\n",new[]{r.Document.BillId+" • "+r.Document.Name,r.Title,r.SponsorLine}
                 .Concat(r.Hearings.Select(h=>h.Summary))
                 .Concat(r.Hits.Select(h=>$"{h.Term}: …{h.Excerpt}…")));
             return;
@@ -367,7 +376,7 @@ public partial class MainWindow : Window
         try
         {
             string source=await texts.ReadHtmlAsync(r.Document,token.Token);
-            string html=await Task.Run(()=>BillMarkup.BillHtml(source),token.Token);
+            string html=await Task.Run(()=>BillMarkup.BillHtml(source,r.SponsorLine),token.Token);
             if(!token.IsCancellationRequested)
             {
                 BillView.NavigateToString(html);
@@ -387,7 +396,7 @@ public partial class MainWindow : Window
             var previous=await reviewer.Archive.PreviousAsync(doc,CancellationToken.None);
             string html;
             if(previous==null)
-                html=await Task.Run(async()=>BillMarkup.BillHtml(await texts.ReadHtmlAsync(doc,CancellationToken.None)));
+                html=await Task.Run(async()=>BillMarkup.BillHtml(await texts.ReadHtmlAsync(doc,CancellationToken.None),row.SponsorLine));
             else
             {
                 var oldText=await texts.ReadAsync(previous,CancellationToken.None);
@@ -429,9 +438,9 @@ public partial class MainWindow : Window
     {
         report=(Results.SelectedItem as BillRow)?.Review;
         DisplaySections();
-        AssessmentText.Text=report==null ? "" :
+        AssessmentText.Text=(Choice?.HumanEffect is string manual?$"Reviewer override • {manual}\n":"")+(report==null ? "" :
             $"{report.Assessment.Score}/100  •  {report.Assessment.Direction}  •  {report.Model}  •  {report.Created.ToLocalTime():g}\n\n"+
-            report.Assessment.Rationale+"\n\n"+string.Join("\n\n",report.Assessment.Evidence.Select(e=>"“"+e+"”"));
+            report.Assessment.Rationale+"\n\n"+string.Join("\n\n",report.Assessment.Evidence.Select(e=>"“"+e+"”")));
     }
 
     private async void PromptChanged(object sender,TextChangedEventArgs e)

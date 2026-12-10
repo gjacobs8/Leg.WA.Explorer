@@ -33,17 +33,21 @@ public partial class MainWindow
         }
         var sponsor=journal.Read<Person[]>(Period+"/sponsors");
         var votes=journal.Read<Ballot[]>(Period+"/votes");
+        var session=Period;
+        var activity=moves;
+        var assignments=new Dictionary<string,Assignment>(tasks);
+        var district=prefs.District;
         string Detail(Person p){
             var lines=new List<string>{$"{p.Name} • {p.Chamber} • District {p.District} • {p.Party}",p.Contact,"","Committee assignments"};
             lines.AddRange(committees.Where(x=>x.Value.Any(m=>m.Id==p.Id)).Select(x=>x.Key));
             lines.Add("\nPrimary sponsorship from status feed");
-            lines.AddRange(moves.Where(x=>x.Value.SponsorId==p.Id).Select(x=>x.Key+"  "+x.Value.Status));
+            lines.AddRange(activity.Where(x=>x.Value.SponsorId==p.Id).Select(x=>x.Key+"  "+x.Value.Status));
             lines.Add("\nSponsors and co-sponsors • loaded bills");
             lines.AddRange(sponsor.SelectMany(x=>x.Value.Where(v=>v.Id==p.Id).Select(v=>x.Key+" "+v.Role)));
             lines.Add("\nRecorded votes • loaded bills");
             int support=0,yes=0,oppose=0,no=0,missed=0;
             foreach(var v in votes.SelectMany(x=>x.Value).Where(v=>v.Member==p.Id).OrderBy(v=>v.Date)){
-                var n=Settings.BillNumber(v.Bill);var pos=tasks.GetValueOrDefault(n)?.Position;
+                var n=Settings.BillNumber(v.Bill);var pos=assignments.GetValueOrDefault(n)?.Position;
                 lines.Add($"{v.Date}  {v.Bill}  {v.Chamber}  {v.Motion}  •  {v.Choice}   [{pos}]");
                 if(!watch.Contains(n)||!v.Motion.Contains("Final Passage",StringComparison.OrdinalIgnoreCase))continue;
                 if(v.Choice is not ("Yea" or "Nay")){missed++;continue;}
@@ -59,23 +63,23 @@ public partial class MainWindow
         var save=new Button{Content="Save voting report…"};bar.Children.Add(save);
         var link=new Button{Content="Verify selected bill"};bar.Children.Add(link);
         var ids=new ComboBox{ItemsSource=votes.Keys.Order().ToArray(),Width=100,SelectedIndex=0};bar.Children.Add(ids);
-        link.Click+=(_,_)=>{if(ids.SelectedItem is string n)Go($"https://app.leg.wa.gov/billsummary/?BillNumber={n}&Year={Period[..4]}");};
+        link.Click+=(_,_)=>{if(ids.SelectedItem is string n)Go($"https://app.leg.wa.gov/billsummary/?BillNumber={n}&Year={session[..4]}");};
         var list=new ListBox{Width=250};DockPanel.SetDock(list,Dock.Left);panel.Children.Add(list);
         var detail=new TextBox{IsReadOnly=true,TextWrapping=TextWrapping.Wrap,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};panel.Children.Add(detail);
-        var window=new Window{Title=$"{Period} • Members • {votes.Count} bills with roll call lookups • ★ selected district",Owner=this,Content=panel,Width=980,Height=670};
+        var window=new Window{Title=$"{session} • Members • {votes.Count} bills with roll call lookups • ★ selected district",Owner=this,Content=panel,Width=980,Height=670};
         void Fill(){
             list.Items.Clear();
-            foreach(var p in people.Values.Where(p=>p.Name.Contains(query.Text,StringComparison.OrdinalIgnoreCase)||p.District==query.Text).OrderByDescending(p=>p.District==prefs.District).ThenBy(p=>p.Name))
-                list.Items.Add(new ListBoxItem{Content=(p.District==prefs.District?"★ ":"")+p.Name+" • "+p.District+" "+p.Party,Tag=p});
+            foreach(var p in people.Values.Where(p=>p.Name.Contains(query.Text,StringComparison.OrdinalIgnoreCase)||p.District==query.Text).OrderByDescending(p=>p.District==district).ThenBy(p=>p.Name))
+                list.Items.Add(new ListBoxItem{Content=(p.District==district?"★ ":"")+p.Name+" • "+p.District+" "+p.Party,Tag=p});
             list.SelectedIndex=0;
         }
         list.SelectionChanged+=(_,_)=>detail.Text=list.SelectedItem is ListBoxItem{Tag:Person p}?Detail(p):"";
         query.TextChanged+=(_,_)=>Fill();Fill();
         save.Click+=(_,_)=>{
-            var file=new SaveFileDialog{FileName=Period+"-votes.txt",Filter="Text|*.txt"};
-            try{if(file.ShowDialog(window)==true)File.WriteAllText(file.FileName,$"{Period} • Loaded roll calls only. Verify motions and votes on official bill pages.\n"+string.Join("\n\n",list.Items.Cast<ListBoxItem>().Select(i=>Detail((Person)i.Tag))));}
+            var file=new SaveFileDialog{FileName=session+"-votes.txt",Filter="Text|*.txt"};
+            try{if(file.ShowDialog(window)==true)File.WriteAllText(file.FileName,$"{session} • Loaded roll calls only. Verify motions and votes on official bill pages.\n"+string.Join("\n\n",list.Items.Cast<ListBoxItem>().Select(i=>Detail((Person)i.Tag))));}
             catch(Exception ex){MessageBox.Show(window,ex.Message);}
         };
-        window.ShowDialog();
+        window.Show();
     });
 }

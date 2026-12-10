@@ -22,6 +22,7 @@ internal static class Program
         --version is the document name printed for each match. score sends that version to OpenAI.
         --html DIRECTORY exports matching bills to a linked HTML index and individual bill pages.
         --set NAME selects a named list set. --watch-only limits a search to watched bill numbers.
+        --changed-only searches additions, deletions and new sections. --sponsors adds party and district to JSON.
         --browse includes all eligible documents regardless of terms. Use --include-ignored to review ignored bills and notes.
         --json writes one JSON event per line. Exit 2 means incomplete retrieval or failure.
         """;
@@ -38,7 +39,7 @@ internal static class Program
                 "export-notes" => "biennium settings html", "sync-all" => "biennium json", "ui" => "settings", "archive" => "settings biennium bill browse json", "hearings" or "executive" => "settings biennium bill from days browse json",
                 "all" => "settings biennium bill browse json", "score" => "settings biennium bill version prompt revision",
                 _ => throw new ArgumentException(Help) };
-            if(cmd is "all" or "archive" or "hearings" or "executive") options+=" set watch-only include-ignored html";
+            if(cmd is "all" or "archive" or "hearings" or "executive") options+=" set watch-only include-ignored changed-only sponsors html";
             if(cmd=="score") options+=" set";
             var opt = new Dictionary<string,string>();
             for (int i=1; i<args.Length; i++)
@@ -46,7 +47,7 @@ internal static class Program
                 string key = args[i].StartsWith("--") ? args[i][2..] : "";
                 if (!options.Split(' ').Contains(key)) throw new ArgumentException($"Unknown option {args[i]} for {cmd}.");
                 string val = "true";
-                if (key is not ("browse" or "json" or "watch-only" or "include-ignored"))
+                if (key is not ("browse" or "json" or "watch-only" or "include-ignored" or "changed-only" or "sponsors"))
                 {
                     if (++i >= args.Length || args[i].StartsWith("--")) throw new ArgumentException($"Missing --{key} value.");
                     val = args[i];
@@ -72,10 +73,12 @@ internal static class Program
                 }
                 return partial ? 2 : 0;
             }
-            var book=ListSettings.Parse(await File.ReadAllTextAsync(settingsPath));
+            var raw=await File.ReadAllTextAsync(settingsPath);
+            var book=ListSettings.Parse(raw);
+            if(!raw.Contains("\"profileId\""))book=book with{ProfileId=Civic.Digest(Path.GetFullPath(settingsPath).ToUpperInvariant())};
             var settings=book.At(opt.GetValueOrDefault("biennium",Settings.Biennia(DateOnly.FromDateTime(Settings.PacificNow))[0])).For(opt.GetValueOrDefault("set"));
             var scoring = new Scoring(http,texts);
-            if (cmd == "ui") { await BrowserUi.Run(book,reviewer,scoring,stop.Token); return 0; }
+            if (cmd == "ui") { await BrowserUi.Run(book,reviewer,scoring,settingsPath,raw,stop.Token); return 0; }
             DateOnly today = DateOnly.FromDateTime(Settings.PacificNow);
             if(cmd=="export-notes")
             {
@@ -85,7 +88,7 @@ internal static class Program
             }
             var query = new Search(cmd == "score" ? (opt.ContainsKey("revision") ? "archive" : "all") : cmd,opt.GetValueOrDefault("biennium",Settings.Biennia(today)[0]),
                 opt.TryGetValue("from",out var date) ? DateOnly.ParseExact(date,"yyyy-MM-dd") : today,
-                opt.TryGetValue("days",out var days) ? int.Parse(days) : 14,opt.GetValueOrDefault("bill"),cmd=="score" || opt.ContainsKey("browse"),opt.ContainsKey("watch-only"),opt.GetValueOrDefault("revision"),opt.ContainsKey("include-ignored"),opt.GetValueOrDefault("version"));
+                opt.TryGetValue("days",out var days) ? int.Parse(days) : 14,opt.GetValueOrDefault("bill"),cmd=="score" || opt.ContainsKey("browse"),opt.ContainsKey("watch-only"),opt.GetValueOrDefault("revision"),opt.ContainsKey("include-ignored"),opt.GetValueOrDefault("version"),opt.ContainsKey("changed-only"),opt.ContainsKey("sponsors"));
             if (cmd=="score" && (query.Bill == null || !opt.ContainsKey("version"))) throw new ArgumentException("score requires --bill and --version.");
             List<Result>? export=opt.ContainsKey("html") ? [] : null;
             bool incomplete = false;

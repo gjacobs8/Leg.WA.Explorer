@@ -1,0 +1,77 @@
+using System.Text;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using WALeg.Review;
+
+namespace WALeg.Desktop;
+public partial class MainWindow
+{
+    private HashSet<string>? narrowed;
+    private string initialFilter="",initialSelection="";
+    private Search? lastQuery;
+    private bool HasAdvanced=>Part.SelectedIndex>0 || new[]{Expr.Text,BySponsor.Text,ByCommittee.Text}.Any(x=>!string.IsNullOrWhiteSpace(x));
+    private async void RefineClick(object sender,RoutedEventArgs e)=>await Work(Refine);
+    private async void ExpressionKey(object sender,KeyEventArgs e){
+        if(e.Key==Key.Enter){e.Handled=true;await Work(Refine);}
+    }
+    private async Task Refine(CancellationToken ct){
+        var visible=Results.Items.OfType<BillRow>().ToArray();
+        if(visible.Length==0){Status.Text="No displayed bills. Clear Advanced or load a search set first.";return;}
+        if(!HasAdvanced && AlteredOnly.IsChecked!=true){Status.Text="Enter an expression, sponsor or committee, or select added or deleted text.";return;}
+        var search=new DisplayedSearch(Expr.Text,Part.SelectedIndex,BySponsor.Text,ByCommittee.Text,AlteredOnly.IsChecked==true);
+        var key=Choice?.SelectionKey;
+        var filter=Filter;
+        var directory=journal.Read<Person>(Period+"/people");
+        var co=journal.Read<Person[]>(Period+"/sponsors");
+        Status.Text=$"Searching {visible.Length} displayed bills…";
+        var matches=await Task.Run(async ()=>{
+            var ids=new HashSet<string>();
+            foreach(var r in visible){
+                ct.ThrowIfCancellationRequested();
+                var sponsors=r.SponsorLine+" "+r.Move.Sponsor+" "+directory.GetValueOrDefault(r.Move.SponsorId)?.Name+" "+string.Join(" ",(co.GetValueOrDefault(r.Number)??[]).Select(x=>x.Name));
+                var committees=r.Move.Status+" "+r.Move.History+" "+string.Join(" ",r.Hearings.Select(h=>h.Committee));
+                if(await search.MatchesAsync(texts,r.Document,sponsors,committees,ct))ids.Add(ScoreStore.Key(r.Document));
+            }
+            return ids;
+        },ct);
+        ct.ThrowIfCancellationRequested();
+        if(narrowed==null){initialFilter=filter;initialSelection=key??"";}
+        narrowed=matches;Dashboard();RestoreSelection(key,filter);
+        Status.Text=$"{Results.Items.Count} of {visible.Length} displayed bills • Clear Advanced to restore the original list.";
+    }
+    private void ClearAdvancedClick(object sender,RoutedEventArgs e){if(active==null)ClearAdvanced();}
+    private void ClearAdvanced(){
+        Expr.Clear();BySponsor.Clear();ByCommittee.Clear();Part.SelectedIndex=0;
+        if(narrowed==null)return;
+        narrowed=null;Dashboard();SetFilter(initialFilter);RestoreSelection(initialSelection,initialFilter);
+    }
+    private void BillDoubleClick(object sender,MouseButtonEventArgs e){
+        if(e.ChangedButton!=MouseButton.Left || e.OriginalSource is not DependencyObject source)return;
+        if(ItemsControl.ContainerFromElement(Results,source) is DataGridRow{Item:BillRow r}){
+            e.Handled=true;Go(Civic.BillUrl(r.Document));
+        }
+    }
+    private async void ShowNotes(BillRow row){
+        var doc=row.Document;
+        var box=new TextBox{Text="Loading saved reviews…",IsReadOnly=true,TextWrapping=TextWrapping.Wrap,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,Margin=new Thickness(16)};
+        var win=new Window{Owner=this,Title=$"{doc.BillId} • {doc.Biennium} • All notes",Content=box,Width=780,Height=650,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+        win.Show();
+        try{
+            var notes=new StringBuilder().AppendLine($"Shared note    {row.Note}").AppendLine($"Reviewer effect    {row.HumanEffect??"Use AI assessment"}")
+                .AppendLine($"Public review    {row.TaskInfo.Public}").AppendLine($"Private review    {row.TaskInfo.Private}");
+            var history=await Task.Run(()=>scoring.Scores.History(doc));
+            notes.AppendLine().AppendLine($"{history.Count} AI assessments across versions and sets");
+            foreach(var report in history){
+                var a=report.Assessment;
+                notes.AppendLine().AppendLine(new string('─',55))
+                    .AppendLine($"{report.SearchSet??"Earlier review • set unknown"}  •  {report.Created.ToLocalTime():g}  •  {report.Model}")
+                    .AppendLine($"{report.Document.VersionLabel}  •  {report.Document.Modified}")
+                    .AppendLine($"AI   {a.Score}/100  •  {a.Direction}  •  {a.Confidence}").AppendLine(a.Rationale);
+                foreach(var section in a.Sections??[])notes.AppendLine(section.Key+" — "+section.Value);
+                foreach(var quote in a.Evidence??[])notes.AppendLine("“"+quote+"”");
+            }
+            box.Text=notes.ToString();
+        }catch(Exception ex){box.Text=ex.Message;}
+    }
+}

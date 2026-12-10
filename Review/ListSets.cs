@@ -31,6 +31,15 @@ public sealed record ListSet(string Name,string[] SearchTerms,string[] IgnoreLis
 public sealed record ListSettings(string ActiveSet,ListSet[] ListSets,string Prompt,string Model)
 {
     public Dictionary<string,string> Notes {get;init;} = new();
+    public Dictionary<string,string> Effects {get;init;}=new();
+    public ListSettings WithEffect(string bill,string? value){
+        var number=Settings.BillNumber(bill);
+        var copy=new Dictionary<string,string>(Effects);
+        if(string.IsNullOrEmpty(value))copy.Remove(number);
+        else if(Scoring.Effects.Contains(value))copy[number]=value;
+        else throw new ArgumentException("Unknown effect.");
+        return this with{Effects=copy};
+    }
     public string? Period {get;init;}
     public Dictionary<string,PeriodData> Periods {get;init;}=new();
     public string ProfileId {get;init;}=Guid.NewGuid().ToString("N");
@@ -39,9 +48,9 @@ public sealed record ListSettings(string ActiveSet,ListSet[] ListSets,string Pro
         if(Period==period)return this;
         if(Period==null)return this with{Period=period};
         var map=new Dictionary<string,PeriodData>(Periods);
-        map[Period]=new(Notes,ListSets.ToDictionary(x=>x.Name,x=>x.WatchList),ListSets.ToDictionary(x=>x.Name,x=>x.IgnoreList));
+        map[Period]=new(Notes,ListSets.ToDictionary(x=>x.Name,x=>x.WatchList),ListSets.ToDictionary(x=>x.Name,x=>x.IgnoreList),Effects);
         map.Remove(period,out var next);
-        return this with{Period=period,Periods=map,Notes=next?.Notes??new(),
+        return this with{Period=period,Periods=map,Effects=next?.Effects??new(),Notes=next?.Notes??new(),
             ListSets=ListSets.Select(x=>x with{IgnoreList=next?.Ignore.GetValueOrDefault(x.Name)??[],WatchList=next?.Watch.GetValueOrDefault(x.Name)??[]}).ToArray()};
     }
     public int SchemaVersion { get; init; }
@@ -50,7 +59,7 @@ public sealed record ListSettings(string ActiveSet,ListSet[] ListSets,string Pro
     public Settings For(string? name=null)
     {
         var set=Find(name??ActiveSet);
-        return new(set.SearchTerms,set.IgnoreList,set.Prompt??Prompt,Model){WatchList=set.WatchList,Notes=Notes};
+        return new(set.SearchTerms,set.IgnoreList,set.Prompt??Prompt,Model){WatchList=set.WatchList,Notes=Notes,Effects=Effects,SetName=set.Name};
     }
     public ListSettings WithSet(string? previous,ListSet value, IReadOnlyDictionary<string,string>? edits=null)
     {
@@ -103,13 +112,13 @@ public sealed record ListSettings(string ActiveSet,ListSet[] ListSets,string Pro
         }
         if(book.ListSets is not {Length:>0} || string.IsNullOrWhiteSpace(book.Model) || string.IsNullOrWhiteSpace(book.Prompt))
             throw new ArgumentException("Settings require a list set, prompt and model.");
-        if(book.SchemaVersion<8)
+        if(book.SchemaVersion<9)
         {
             using var stream=typeof(ListSettings).Assembly.GetManifestResourceStream("WALeg.defaults.json")!;
             var defaults=JsonSerializer.Deserialize<ListSettings>(stream,Settings.Json)!;
             var builtins=defaults.ListSets.ToDictionary(s=>s.Name,StringComparer.OrdinalIgnoreCase);
             {
-                var starters=defaults.ListSets.Where(s=>defaults.ListSets.Skip(9).Contains(s) || (book.SchemaVersion<7 && s.Name is ("Law Offices" or "Constitutional Review")) ||
+                var starters=defaults.ListSets.Where(s=>s.Name=="All Bills" || (book.SchemaVersion<8 && defaults.ListSets.Skip(9).Contains(s)) || (book.SchemaVersion<7 && s.Name is ("Law Offices" or "Constitutional Review")) ||
                     (book.SchemaVersion<2 && s.Name is ("Gender" or "Sheriff" or "Firearms / 2A")));
                 var missing=starters.Where(s=>!book.ListSets.Any(old=>old.Name.Equals(s.Name,StringComparison.OrdinalIgnoreCase)));
                 book=book with { ListSets=book.ListSets.Concat(missing).ToArray() };
@@ -128,10 +137,11 @@ public sealed record ListSettings(string ActiveSet,ListSet[] ListSets,string Pro
         }
         if(book.SchemaVersion<5 && book.Model=="gpt-4.1-mini")
             book=book with {Model="gpt-6-luna"};
+        if(book.Effects==null || book.Effects.Values.Any(e=>!Scoring.Effects.Contains(e)))throw new ArgumentException("Unknown effect in settings.");
         var normalized=book.ListSets.Select(s=>s.Normalize()).ToArray();
         if(normalized.Select(s=>s.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count()!=normalized.Length)
             throw new ArgumentException("List set names must be unique.");
-        book=book with{ListSets=normalized,SchemaVersion=Math.Max(8,book.SchemaVersion)};
+        book=book with{ListSets=normalized,SchemaVersion=Math.Max(9,book.SchemaVersion)};
         return book with{ActiveSet=book.Find(book.ActiveSet).Name};
     }
     public string Save(string path,string expected)

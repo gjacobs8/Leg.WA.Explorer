@@ -5,7 +5,7 @@ using System.Text.RegularExpressions;
 namespace WALeg.Review;
 public record Movement(string Status="",string History="",string Date="",string Sponsor="",string SponsorId="",string Introduced="",string Effective="");
 public record Proposal(string Name,string Action,string Url);
-public record Person(string Id,string Name,string Chamber,string Party,string District,string Contact,string Role="");
+public record Person(string Id,string Name,string Chamber,string Party,string District,string Contact,string Role="",string LastName="",string OtherChamber="");
 public record Ballot(string Member,string Name,string Bill,string Motion,string Date,string Chamber,string Choice);
 public sealed class ActivityFeed(LegislatureClient api)
 {
@@ -49,7 +49,7 @@ public sealed class ActivityFeed(LegislatureClient api)
         var xml=await api.GetLegislativeStatusChangesByBillNumberAsync(d.Biennium,Settings.BillNumber(d.BillId),$"{year-1}-12-01",$"{year+1}-12-31",ct);
         return Rows(xml).OrderBy(x=>F(x,"ActionDate")).Select(x=>$"{Day(F(x,"ActionDate"))}   {F(x,"BillId")}    {F(x,"HistoryLine")}   {F(x,"Status")}").ToArray();
     }
-    static Person[] People(XDocument xml)=>Rows(xml).Select(x=>new Person(F(x,"Id"),(F(x,"FirstName")+" "+F(x,"LastName")).Trim(),F(x,"Agency"),F(x,"Party"),F(x,"District"),F(x,"Phone")+"  "+F(x,"Email"),F(x,"Type"))).DistinctBy(x=>x.Id).ToArray();
+    static Person[] People(XDocument xml)=>Rows(xml).Select(x=>new Person(F(x,"Id"),(F(x,"FirstName")+" "+F(x,"LastName")).Trim(),F(x,"Agency"),F(x,"Party"),F(x,"District"),F(x,"Phone")+"  "+F(x,"Email"),F(x,"Type"),F(x,"LastName"))).GroupBy(x=>x.Id).Select(g=>g.First() with{OtherChamber=g.Select(p=>p.Chamber).FirstOrDefault(c=>c!=g.First().Chamber)??""}).ToArray();
     public async Task<Person[]> Directory(string period,CancellationToken ct)=>People(await api.SponsorGetSponsorsAsync(period,ct));
     public async Task<Person[]> Sponsors(Document d,CancellationToken ct)=>People(await api.LegislationGetSponsorsAsync(d.Biennium,d.BillId,ct));
     public async Task<Dictionary<string,Person[]>> Committees(string period,CancellationToken ct){

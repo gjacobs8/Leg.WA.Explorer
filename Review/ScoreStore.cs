@@ -21,7 +21,12 @@ public sealed class ScoreStore(string root)
             cmd.CommandText="""
                 CREATE TABLE IF NOT EXISTS scores(
                     biennium TEXT NOT NULL, rubric TEXT NOT NULL, document TEXT NOT NULL, report TEXT NOT NULL,
-                    PRIMARY KEY(biennium,rubric,document))
+                    PRIMARY KEY(biennium,rubric,document));
+                CREATE TABLE IF NOT EXISTS review_log(
+                    id INTEGER PRIMARY KEY, biennium TEXT NOT NULL, number TEXT NOT NULL,
+                    topic TEXT NOT NULL, rubric TEXT NOT NULL, document TEXT NOT NULL, report TEXT NOT NULL);
+                CREATE INDEX IF NOT EXISTS log_bill ON review_log(biennium,number,id);
+                CREATE INDEX IF NOT EXISTS log_topic ON review_log(biennium,topic,rubric,document,id);
                 """;
             cmd.ExecuteNonQuery();
             return db;
@@ -41,7 +46,12 @@ public sealed class ScoreStore(string root)
         if(!File.Exists(PathName))return saved;
         using var db=Open();
         using var cmd=db.CreateCommand();
-        cmd.CommandText="SELECT document, report FROM scores WHERE biennium=$period AND rubric=$rubric";
+        cmd.CommandText="""
+            SELECT document, report FROM review_log
+            WHERE biennium=$period AND topic=$topic AND rubric=$rubric AND id IN
+              (SELECT max(id) FROM review_log WHERE biennium=$period AND topic=$topic AND rubric=$rubric GROUP BY document)
+            """;
+        cmd.Parameters.AddWithValue("$topic",settings.SetName.ToUpperInvariant());
         cmd.Parameters.AddWithValue("$period",biennium);
         cmd.Parameters.AddWithValue("$rubric",Rubric(settings));
         using var reader=cmd.ExecuteReader();
@@ -50,11 +60,31 @@ public sealed class ScoreStore(string root)
         return saved;
     }
 
+    public List<Report> History(Document doc)
+    {
+        var reports=new List<Report>();
+        if(!File.Exists(PathName))return reports;
+        using var db=Open();
+        using var cmd=db.CreateCommand();
+        cmd.CommandText="""
+            SELECT report FROM review_log WHERE biennium=$period AND number=$number
+            UNION ALL SELECT report FROM scores WHERE biennium=$period AND
+            substr(json_extract(document,'$[1]'),-4)=$number
+            """;
+        cmd.Parameters.AddWithValue("$period",doc.Biennium);
+        cmd.Parameters.AddWithValue("$number",Settings.BillNumber(doc.BillId));
+        using var reader=cmd.ExecuteReader();
+        while(reader.Read())reports.Add(JsonSerializer.Deserialize<Report>(reader.GetString(0))!);
+        return reports.OrderByDescending(r=>r.Created).ToList();
+    }
+
     internal void Save(Report report,Settings settings)
     {
         using var db=Open();
         using var cmd=db.CreateCommand();
-        cmd.CommandText="INSERT OR REPLACE INTO scores(biennium,rubric,document,report) VALUES($period,$rubric,$doc,$report)";
+        cmd.CommandText="INSERT INTO review_log(biennium,number,topic,rubric,document,report) VALUES($period,$number,$topic,$rubric,$doc,$report)";
+        cmd.Parameters.AddWithValue("$topic",settings.SetName.ToUpperInvariant());
+        cmd.Parameters.AddWithValue("$number",Settings.BillNumber(report.Document.BillId));
         cmd.Parameters.AddWithValue("$period",report.Document.Biennium);
         cmd.Parameters.AddWithValue("$rubric",Rubric(settings));
         cmd.Parameters.AddWithValue("$doc",Key(report.Document));

@@ -40,13 +40,14 @@ public partial class MainWindow
             Show(new("progress","Updating "+key+"…"));
             try{
                 var data=await Task.Run(()=>read(Period,ct),ct);
-                if(key=="moves" && data.Count==0)throw new InvalidDataException("No status records returned.");
+                if(key is "moves" or "people" && data.Count==0)throw new InvalidDataException("No status records returned.");
                 journal.Write(Period+"/"+key,data,true);
                 journal.Put(Period+"/sync",key,Settings.PacificNow.ToString("g"));
             }catch(Exception e) when(!ct.IsCancellationRequested){
                 Show(new("warning",key+" not refreshed. "+e.Message));journal.Put(Period+"/sync",key,"stale");
             }
         }
+        await Pull("people",async (period,token)=>(await feed.Directory(period,token)).ToDictionary(x=>x.Id));
         await Pull("moves",feed.Activity);await Pull("agenda",feed.Agenda);await Pull("proposals",feed.Proposals);
     }
     private async void RefreshFeed(object sender,RoutedEventArgs e)=>await Work(async ct=>{await PullActivity(ct);await SearchSelected(ct);});
@@ -70,23 +71,23 @@ public partial class MainWindow
         if(SaveLists(lists.WithSet(set.Name,set with{IgnoreList=set.IgnoreList.Except([row.Number]).ToArray()}),false))await Work(SearchSelected);
     }
     private void ClearFilters(object sender,RoutedEventArgs e){
-        Expr.Clear();BySponsor.Clear();ByCommittee.Clear();Bill.Clear();Part.SelectedIndex=0;
-        Browse.IsChecked=WatchOnly.IsChecked=IncludeIgnored.IsChecked=EverySet.IsChecked=false;SetFilter("");
+        ClearAdvanced();Bill.Clear();
+        AlteredOnly.IsChecked=WatchOnly.IsChecked=IncludeIgnored.IsChecked=EverySet.IsChecked=false;SetFilter("");
     }
     private async Task Populate(Search query,Settings profile,CancellationToken ct){
+        if(lastQuery!=query || ScopeKey!=Topic)ClearAdvanced();
+        lastQuery=query;
         var previousSelection=Choice?.SelectionKey;
         var previousFilter=Filter;
         LoadLocal();Filter="";SetFilter("");rows.Clear();Cards.Children.Clear();resultSet=lists!.ActiveSet;
         bool all=EverySet.IsChecked==true;
-        var sets=all?lists.ListSets:[lists.Find(resultSet)];
+        var sets=all?lists.ListSets.Where(x=>!x.Name.Equals("All Bills",StringComparison.OrdinalIgnoreCase)).ToArray():[lists.Find(resultSet)];
+        if(sets.Length==0)sets=[lists.Find(resultSet)];
         if(all)resultSet="All sets • scoring with "+resultSet;
         var terms=sets.SelectMany(s=>s.SearchTerms).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
-        var scope=Part.SelectedIndex;string expression=Expr.Text.Trim(),sponsor=BySponsor.Text.Trim(),committee=ByCommittee.Text.Trim();
-        bool advanced=scope!=0||expression!="";
-        var test=new ExpressionFilter(expression);
         var watch=sets.SelectMany(s=>s.WatchList).Distinct().ToArray();
-        var search=profile with{Whitelist=advanced?[]:terms,WatchList=watch,Blacklist=all?[]:profile.Blacklist};
-        var matchers=sets.ToDictionary(x=>x.Name,x=>new TermMatcher(x.SearchTerms));
+        var search=profile with{Whitelist=terms,WatchList=watch,Blacklist=all?[]:profile.Blacklist};
+
         // Capture WPF control values on the dispatcher before scheduling SQLite work.
         var scoringProfile=profile with{Prompt=Prompt.Text};
         var period=query.Biennium;
@@ -101,30 +102,20 @@ public partial class MainWindow
         var ignoreNumbers=sets.SelectMany(s=>s.IgnoreList).ToHashSet();
         if(ignoreNumbers.Count>0 && query.Mode=="archive" && !query.WatchOnly){query=query with{IncludeIgnored=true};search=search with{WatchList=watch.Union(ignoreNumbers).ToArray()};}
         var previousScores=journal.Read<int>(Topic+"/lastScore");
-        var directory=journal.Read<Person>(Period+"/people");
-        var cosponsors=journal.Read<Person[]>(Period+"/sponsors");
         await Task.Run(async ()=>{
             await foreach(var u in reviewer.RunAsync(query,search,ct)){
                 if(u.Result is not {} r){notes.Add(u);continue;}
                 var d=r.Document;var n=Settings.BillNumber(d.BillId);var key=ScoreStore.Key(d);
                 var move=moves.GetValueOrDefault(n)??new();
                 var events=r.Hearings.Count>0?r.Hearings:agenda.GetValueOrDefault(n)??[];
-                if(sponsor!="" && !(move.Sponsor+" "+directory.GetValueOrDefault(move.SponsorId)?.Name+" "+string.Join(" ",(cosponsors.GetValueOrDefault(n)??[]).Select(x=>x.Name))).Contains(sponsor,StringComparison.OrdinalIgnoreCase))continue;
-                if(committee!="" && !(move.Status+" "+move.History+" "+string.Join(" ",events.Select(h=>h.Committee))).Contains(committee,StringComparison.OrdinalIgnoreCase))continue;
                 string? marked=null;
-                if(advanced || sets.Any(x=>muted.TryGetValue(x.Name+"/"+n,out var m)&&m.Fingerprint!=null&&m.Revision!=key)){
+                if(sets.Any(x=>muted.TryGetValue(x.Name+"/"+n,out var m)&&m.Fingerprint!=null&&m.Revision!=key)){
                     try{marked=Civic.Mark(await texts.ReadHtmlAsync(d,ct));}
-                    catch(Exception ex) when(!ct.IsCancellationRequested){notes.Add(new("warning",d.BillId+" "+ex.Message));if(advanced)continue;}
+                    catch(Exception ex) when(!ct.IsCancellationRequested){notes.Add(new("warning",d.BillId+" "+ex.Message));}
                 }
                 var hits=r.Hits;
-                if(advanced){
-                    string body=scope==0?await texts.ReadAsync(d,ct):Civic.ChangesOnly(marked!,scope==1?"ADDED":"DELETED");
-                    if(body.Length==0||!test.Matches(body))continue;
-                    hits=matchers.Values.SelectMany(m=>m.Find(body)).DistinctBy(x=>x.Term).ToList();
-                    if(expression!="")hits.Insert(0,new("Advanced match",body[..Math.Min(260,body.Length)]));
-                }
                 var found=hits.Select(x=>x.Term).ToHashSet(StringComparer.OrdinalIgnoreCase);
-                var eligible=sets.Where(x=>!query.WatchOnly||x.WatchList.Contains(n)).Where(x=>query.Browse||expression!=""||x.SearchTerms.Length==0||x.WatchList.Contains(n)||x.SearchTerms.Any(found.Contains)).ToArray();
+                var eligible=sets.Where(x=>!query.WatchOnly||x.WatchList.Contains(n)).Where(x=>query.Browse||x.SearchTerms.Length==0||x.WatchList.Contains(n)||x.SearchTerms.Any(found.Contains)).ToArray();
                 if(ignoreNumbers.Contains(n)&&!originalInclude){
                     if(ignored.TryGetValue(n,out var oldIgnored)&&oldIgnored!=key)alerts.Add("Ignored revision • "+d.BillId+" changed");
                     ignored[n]=key;
@@ -136,7 +127,7 @@ public partial class MainWindow
                     if(ignored.TryGetValue(n,out var prev)&&prev!=key)alerts.Add("Ignored revision • "+d.BillId+" changed");
                     ignored[n]=key;continue;
                 }
-                var item=new BillRow(r with{Hearings=events,Hits=hits}){Move=move,TaskInfo=tasks.GetValueOrDefault(n)??new(),
+                var item=new BillRow(r with{Hearings=events,Hits=hits,HumanEffect=profile.Effects.GetValueOrDefault(n)}){Move=move,TaskInfo=tasks.GetValueOrDefault(n)??new(),
                     Matches=string.Join(", ",(originalInclude?eligible:visible).Select(x=>x.Name)),Hidden=visible.Length==0,Watched=watch.Contains(n)};
                 item.Display(stored.GetValueOrDefault(key));
                 var obs=new Observation(key,move.Status+move.Date+move.History,JsonSerializer.Serialize(events),JsonSerializer.Serialize(proposals.GetValueOrDefault(n)??[]),item.Score);
@@ -178,7 +169,7 @@ public partial class MainWindow
         RestoreSelection(previousSelection,previousFilter);
     }
     private void RestoreSelection(string? key,string filter){
-        if(filter!="" && filters.ContainsKey(filter))SetFilter(filter);
+        if(narrowed!=null || filter!="" && filters.ContainsKey(filter))SetFilter(filter);
         var selected=BillRow.Restore(Results.Items.OfType<BillRow>(),key);
         Results.SelectedItem=selected;
         if(selected!=null)Results.ScrollIntoView(selected);
@@ -192,7 +183,8 @@ public partial class MainWindow
     private Dictionary<string,Func<BillRow,bool>> filters=[];
     private void SetFilter(string key){
         Filter=key;
-        Results.Items.Filter=filters.TryGetValue(key,out var f)?obj=>obj is BillRow r&&f(r):null;
+        filters.TryGetValue(key,out var f);
+        Results.Items.Filter=f==null && narrowed==null?null:obj=>obj is BillRow r && (narrowed==null||narrowed.Contains(ScoreStore.Key(r.Document))) && (f==null||f(r));
         Status.Text=$"{Results.Items.Count} displayed • {key}";
     }
     private void Dashboard(){
@@ -211,7 +203,7 @@ public partial class MainWindow
         };
         Cards.Children.Clear();
         foreach(var pair in filters){
-            var button=new Button{Content=pair.Key+"  "+rows.Count(pair.Value),Padding=new Thickness(9,6,9,6)};
+            var button=new Button{ToolTip="Show "+pair.Key.ToLowerInvariant()+" within the current results",Content=pair.Key+"  "+rows.Count(r=>(narrowed==null||narrowed.Contains(ScoreStore.Key(r.Document)))&&pair.Value(r)),Padding=new Thickness(9,6,9,6)};
             button.Click+=(_,_)=>SetFilter(pair.Key);Cards.Children.Add(button);
         }
         var sync=journal.Read<string>(Period+"/sync");

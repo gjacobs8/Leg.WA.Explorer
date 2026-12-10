@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>WALeg · Bill review</title>
+<link rel="icon" href="/favicon.ico"><title>WALeg · Bill review</title>
 <style>
 :root{color-scheme:light;--forest:#164c40;--ink:#18342d;--line:#cdd7cf;--paper:#f4f5ef}
 *{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.5 "Segoe UI",Arial,sans-serif}
@@ -14,7 +14,7 @@ button[aria-pressed=true],.primary{background:var(--forest);color:white;border-c
 input,textarea{border:1px solid #9aaea4;border-radius:4px;padding:8px;font:inherit;color:var(--ink);max-width:100%}textarea{width:100%;resize:vertical}.opts{margin:14px 0}
 details{margin:12px 0}summary{cursor:pointer;font-weight:600}.grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(185px,1fr))}
 .field{margin:9px 0}.actions{display:flex;align-items:center;gap:9px;flex-wrap:wrap}.resultsHead{display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin:28px 0 12px}
-article h3{margin:0;font:600 22px Georgia,serif}article p{margin:6px 0 10px}a{color:var(--forest)}small,#status{color:#415c50}pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit}
+article ins{color:#125334;background:#e5f7ed}article del{color:#8f281a;background:#ffefeb}article h3{margin:0;font:600 22px Georgia,serif}article p{margin:6px 0 10px}a{color:var(--forest)}small,#status{color:#415c50}pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit}
 .warning{color:#853c17}.file input{width:175px;border:0;padding:0;font-size:13px}.muted{font-size:14px;color:#50675e}.resultActions{display:flex;align-items:center;gap:18px;flex-wrap:wrap}
 [hidden]{display:none!important}@media(max-width:600px){main{margin:22px auto}.resultsHead{display:block}.panel,article{padding:14px}header{gap:14px}}
 </style></head><body>
@@ -29,8 +29,18 @@ article h3{margin:0;font:600 22px Georgia,serif}article p{margin:6px 0 10px}a{co
 <label class="field">Attention scoring prompt<textarea id="prompt" rows="3"></textarea></label><label class="field">OpenAI model<input id="model"></label>
 <div class="actions"><label class="file">Load settings <input type="file" accept=".json,application/json" id="load"></label><button id="save">Download settings</button><button id="reset">Restore startup settings</button></div>
 <p id="profileStatus" role="status"></p></details>
-<div class="opts"><label><input id="browse" type="checkbox"> Include bills without a search term match</label> <label><input id="watchOnly" type="checkbox"> Watched bills only</label></div>
+<div class="opts"><label><input id="altered" type="checkbox"> Changed text only</label> <label><input id="watchOnly" type="checkbox"> Watched bills only</label></div>
 <div class="actions"><button class="primary" id="search" disabled>Search bills</button><button id="sync" disabled>Sync bills</button><button id="cancel" hidden>Stop</button></div></section>
+<details open><summary>Search displayed bills</summary>
+<div class="row"><label>Expression<input id="expression" placeholder="tax AND levy"></label>
+<label>Text<select id="part"><option>All text</option><option>Added and new sections</option><option>Deleted</option></select></label>
+<label>Sponsor<input id="sponsor"></label><label>Committee<input id="committee"></label>
+<button id="refine">Search displayed bills</button><button id="restore">Clear advanced</button></div></details>
+<dialog id="notes" style="position:fixed;top:6%;max-width:min(680px,94vw);max-height:82vh;overflow:auto;border:1px solid #91aa9d;border-radius:10px">
+<button style="float:right" onclick="this.parentNode.close()">Close</button><h2 id="heading"></h2>
+<label class="field">Shared note<textarea id="note" rows="3"></textarea></label>
+<label>Reviewer effect <select id="effect"><option value="">Use AI assessment</option><option>Beneficial</option><option>Harmful</option><option>Mixed</option><option>Neutral</option><option>Unclear</option></select></label>
+<button id="watch">Save to watch list</button><p id="noteStatus" role="status"></p><div id="history"></div></dialog>
 <div class="resultsHead"><h2>Results</h2><button id="export" disabled>Export results</button><button id="exportNotes" disabled>Export bills with notes</button><span id="status" role="status">Choose a scope and search.</span></div><div id="warnings" role="alert"></div><div id="results"></div></main>
 <dialog id="costWarning" aria-labelledby="costTitle"><h3 id="costTitle">OpenAI cost warning</h3>
 <p style="white-space:pre-line"></p><form method="dialog"><button value="no" autofocus>No</button> <button value="yes">Yes</button></form></dialog>
@@ -63,7 +73,8 @@ function setProfile(s){
  book=structuredClone({...s,schemaVersion:s.schemaVersion??1,notes:s.notes??{},activeSet:name,listSets:sets,prompt:s.prompt,model:s.model});
  el('prompt').value=book.prompt;el('model').value=book.model;showSet();clearResults();periodView(el('bien').value);
 }
-function clearResults(){exportRows=[];el('export').disabled=true;el('results').replaceChildren();}
+let visibleRows=[],custom=false,stamp;
+function clearResults(){visibleRows=[];el('notes').close();exportRows=[];el('export').disabled=true;el('results').replaceChildren();}
 el('sets').onchange=()=>{profile();book.activeSet=el('sets').value;showSet();run(mode);};
 el('newSet').onclick=()=>{const name=window.prompt('New set name')?.trim();if(!name)return;
  if(book.listSets.some(s=>s.name.toLowerCase()===name.toLowerCase())){el('profileStatus').textContent='Name already exists.';return;}
@@ -72,16 +83,16 @@ el('newSet').onclick=()=>{const name=window.prompt('New set name')?.trim();if(!n
 el('export').onclick=()=>exportBills(false);
 el('exportNotes').onclick=()=>exportBills(true);
 async function exportBills(noted){try{
- const r=await post('/export',noted?{setName:'',results:[],notedBiennium:el('bien').value,profile:profile()}:{setName:exportSet,results:exportRows,profile:profile()});if(!r.ok)throw Error(await r.text());
+ const r=await post('/export',noted?{setName:'',results:[],notedBiennium:el('bien').value,profile:profile()}:{setName:exportSet,results:visibleRows.filter(x=>!x.a.hidden).map(x=>x.u.result),profile:profile()});if(!r.ok)throw Error(await r.text());
  const a=document.createElement('a'),url=URL.createObjectURL(await r.blob());a.href=url;a.download='WALeg-HTML.zip';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 }catch(e){el('status').textContent=e.message;}};
 function download(name,obj){
  const a=document.createElement('a'),url=URL.createObjectURL(new Blob([JSON.stringify(obj,null,2)],{type:'application/json'}));
  a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
-el('load').onchange=async e=>{try{const file=e.target.files[0];if(file){const response=await post('/profile',JSON.parse(await file.text()));if(!response.ok)throw Error(await response.text());setProfile(await response.json());el('profileStatus').textContent='Loaded '+file.name;}}catch(err){el('profileStatus').textContent=err.message;}};
+el('load').onchange=async e=>{try{const file=e.target.files[0];if(file){const response=await post('/profile',JSON.parse(await file.text()));if(!response.ok)throw Error(await response.text());setProfile(await response.json());custom=true;el('profileStatus').textContent='Loaded '+file.name;}}catch(err){el('profileStatus').textContent=err.message;}};
 el('save').onclick=()=>download('waleg-settings.json',profile());
-el('reset').onclick=()=>{setProfile(defaults.settings);el('profileStatus').textContent='Startup settings restored.';};
+el('reset').onclick=()=>{setProfile(defaults.settings);custom=false;el('profileStatus').textContent='Startup settings restored.';};
 document.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>{
  mode=b.dataset.mode;updateSyncLabel();document.querySelectorAll('[data-mode]').forEach(v=>v.setAttribute('aria-pressed',v===b));
  el('fromField').hidden=el('daysField').hidden=mode!=='hearings'&&mode!=='executive';
@@ -90,12 +101,42 @@ function child(parent,tag,text){const n=document.createElement(tag);n.textConten
 function result(u){
  exportRows.push(u.result);el('export').disabled=false;
  const row=u.result,d=row.document,a=child(el('results'),'article','');
- if(row.note)child(a,'strong',row.note);child(a,'h3',d.billId+' · '+d.versionLabel);if(row.title)child(a,'p',row.title);child(a,'small',d.biennium);
+ visibleRows.push({a,u});
+ a.title='Double-click for the official bill summary. Right-click for notes and reviews.';
+ a.ondblclick=e=>{if(!e.target.closest('a,button,summary'))window.open(u.url,'_blank','noopener');};
+ const note=child(a,'strong',row.note||'');child(a,'h3',d.billId+' · '+d.versionLabel);if(row.title)child(a,'p',row.title);child(a,'small','R/D · '+row.party+'   '+row.sponsorLine).title='Both means bipartisan. A dash means incomplete or unavailable information.';
+ const effect=child(a,'p','');
+ function update(){note.textContent=row.note||'';effect.textContent=row.humanEffect?'Reviewer override · '+row.humanEffect:'';}
+ update();
+ const open=()=>openNotes(u,update);
+ a.oncontextmenu=e=>{if(!e.target.closest('a,input,textarea')){e.preventDefault();open();}};
+ child(a,'button','View all notes').onclick=open;
+ child(a,'button','Add to watch list').onclick=()=>{open();el('note').focus();};
+ 
  for(const h of row.hearings){child(a,'p',h.summary);}
  for(const hit of row.hits)child(a,'p',hit.term+' — …'+hit.excerpt+'…');
  const actions=child(a,'div','');actions.className='resultActions';
  const link=child(actions,'a','Read bill text ↗');link.href=d.url.replace(/^http:/,'https:');link.target='_blank';link.rel='noreferrer';
+ const full=child(a,'details','');
+ child(full,'summary','Read full text').title='Expand the bill with additions and deletions marked. Collapse to return to excerpts.';
+ const body=child(full,'div','');
+ full.ontoggle=async()=>{
+  if(!full.open||body.childElementCount)return;
+  const text=child(body,'div','Loading bill…');
+  text.style.cssText='white-space:pre-wrap;max-height:60vh;overflow:auto';
+  try{
+   let marked=await jsonPost('/text',{documentKey:u.key,profile:profile()});
+   if(row.sponsorLine)marked=marked.replace(/(\bBy\s*|originally sponsored by\s+)(Representatives?|Senators?)\s+[^;\n)]+/i,(_,prefix)=>prefix.trimEnd()+' '+row.sponsorLine);
+   text.replaceChildren();
+   for(const piece of marked.split(/(\[(?:ADDED|DELETED): [^\]]*\])/g)){
+    if(piece.startsWith('[ADDED: '))child(text,'ins',piece.slice(8,-1));
+    else if(piece.startsWith('[DELETED: '))child(text,'del',piece.slice(10,-1));
+    else text.append(piece);
+   }
+  }catch(err){body.textContent=err.message;}
+ };
  const score=child(actions,'button','Send to OpenAI for score'),out=child(a,'div','');
+ if(u.report)renderReport(out,u.report);
  score.onclick=async()=>{
   score.disabled=true;out.textContent='Reviewing this bill version…';
   try{
@@ -106,13 +147,77 @@ function result(u){
     res=await post('/score',{...request,confirmCost:true});
    }
    const r=await res.json();if(!res.ok)throw Error(r);
-   out.replaceChildren();child(out,'h3','Attention '+r.assessment.score+' / 100 • '+r.assessment.direction);child(out,'p',r.assessment.rationale);
-   for(const [title,body] of Object.entries(r.assessment.sections??{})){const section=child(out,'details','');child(section,'summary',title);child(section,'p',body);}
-   for(const quote of r.assessment.evidence)child(out,'blockquote',quote);
+   out.replaceChildren();renderReport(out,r);
+
    child(out,'button','Download assessment').onclick=()=>download(d.name+'-review.json',r);
   }catch(err){out.textContent=err.message;}finally{score.disabled=false;}
  };
 }
+function renderReport(out,r){
+ const v=r.assessment;
+ child(out,'h3','AI attention '+v.score+' / 100 · '+v.direction);
+ child(out,'small',(r.searchSet||'Earlier review · set unknown')+' · '+r.document.versionLabel+' · '+new Date(r.created).toLocaleString()+' · '+r.model);
+ child(out,'p',v.rationale);
+ for(const [title,body] of Object.entries(v.sections??{})){const section=child(out,'details','');child(section,'summary',title);child(section,'p',body);}
+ for(const quote of v.evidence??[])child(out,'blockquote',quote);
+}
+async function jsonPost(path,data){
+ const response=await post(path,data);
+ if(!response.ok)throw Error(await response.text());
+ return response.json();
+}
+async function openNotes(u,update){
+ const row=u.result,n=row.document.billId.match(/\d{4}/)[0];
+ el('heading').textContent=row.document.billId+' · All notes';
+ el('note').value=row.note||'';el('effect').value=row.humanEffect||'';
+ el('noteStatus').textContent=custom?'Save downloads the updated settings file.':'Save updates your startup settings file, including current list edits.';
+ const history=child(el('history'),'div','Loading reviews…');el('history').replaceChildren(history);
+ el('notes').show();
+ el('watch').onclick=async()=>{
+  const button=el('watch');button.disabled=true;
+  try{
+   let draft=structuredClone(profile());
+   const set=draft.listSets.find(s=>s.name===draft.activeSet);
+   set.ignoreList=set.ignoreList.filter(x=>!x.includes(n));set.watchList=[...new Set([...set.watchList,n])];
+   draft.effects??={};draft.notes[n]=el('note').value.trim();
+   if(el('effect').value)draft.effects[n]=el('effect').value;else delete draft.effects[n];
+   if(custom){draft=await jsonPost('/profile',draft);download('waleg-settings.json',draft);}
+   else{
+    const saved=await jsonPost('/save',{profile:draft,stamp});
+    stamp=saved.stamp;defaults.settings=saved.settings;draft=structuredClone(saved.settings);
+   }
+   if(book.period!==draft.period||book.activeSet!==draft.activeSet)return;
+   book=draft;showSet();row.note=book.notes[n];row.humanEffect=book.effects[n];update();
+   el('noteStatus').textContent=custom?'Updated settings downloaded.':'Saved to watch list.';
+  }catch(err){el('noteStatus').textContent=err.message;}finally{button.disabled=false;}
+ };
+ try{
+  const info=await jsonPost('/notes',{documentKey:u.key,profile:profile()});
+  history.replaceChildren();
+  if(info.assignment){child(history,'p','Public review · '+info.assignment.public);child(history,'p','Private review · '+info.assignment.private);}
+  child(history,'p',info.reports.length+' AI reviews across sets and versions');
+  for(const r of info.reports)renderReport(history,r);
+ }catch(err){history.textContent=err.message;}
+}
+el('refine').onclick=async()=>{
+ const current=visibleRows.filter(x=>!x.a.hidden);
+ if(!current.length){el('status').textContent='No displayed bills. Clear advanced or run a set search.';return;}
+ el('refine').disabled=true;
+ try{
+  const keys=new Set(await jsonPost('/refine',{keys:current.map(x=>x.u.key),expression:el('expression').value,part:el('part').selectedIndex,sponsor:el('sponsor').value,committee:el('committee').value,altered:el('altered').checked}));
+  for(const {a,u} of current)a.hidden=!keys.has(u.key);
+  el('status').textContent=keys.size+' of '+current.length+' displayed bills';el('export').disabled=!keys.size;
+ }catch(err){el('status').textContent=err.message;}finally{el('refine').disabled=false;}
+};
+el('restore').onclick=()=>{
+ for(const {a} of visibleRows)a.hidden=false;
+ for(const id of ['expression','sponsor','committee'])el(id).value='';
+ el('part').selectedIndex=0;el('status').textContent=visibleRows.length+' bills';el('export').disabled=!visibleRows.length;
+};
+el('expression').onkeydown=e=>{if(e.key==='Enter')el('refine').click();};
+for(const [id,help] of Object.entries({
+ sets:'Switch topics and reload results. All Bills has no required keywords.',altered:'Search additions, deletions and complete new sections only.',search:'Load the selected search set and scope.',watchOnly:'Restrict to the current set’s watch list.',sync:'Download new bills and preserve earlier versions.',refine:'Filter only the visible results. Repeat to narrow further.',restore:'Restore all rows from the last search.',expression:'Combine terms with AND, OR and NOT.',sponsor:'Find a sponsor by name in loaded records.',committee:'Match committee or status in loaded records.',effect:'Your selection takes priority. The original AI report remains available.',export:'Export visible results and saved scores.',exportNotes:'Export archived bills with notes for this biennium.',save:'Download the lists, notes and prompts as JSON.',bien:'Select the legislative biennium.',part:'Choose which part of the bill to search.'}))el(id).title=help;
+
 function post(url,data,signal){return fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data),signal});}
 el('cancel').onclick=()=>controller?.abort();
 function updateSyncLabel(syncing=false){
@@ -124,8 +229,8 @@ function periodView(next){
  if(book.period && book.period!==next){
   book.periods??={};
   const lists=key=>Object.fromEntries(book.listSets.map(s=>[s.name,s[key]]));
-  book.periods[book.period]={notes:book.notes,watch:lists('watchList'),ignore:lists('ignoreList')};
-  const saved=book.periods[next];delete book.periods[next];book.notes=saved?.notes??{};
+  book.periods[book.period]={notes:book.notes,effects:book.effects,watch:lists('watchList'),ignore:lists('ignoreList')};
+  const saved=book.periods[next];delete book.periods[next];book.notes=saved?.notes??{};book.effects=saved?.effects??{};
   for(const s of book.listSets){s.watchList=saved?.watch?.[s.name]??[];s.ignoreList=saved?.ignore?.[s.name]??[];}
  }
  book.period=next;showSet();clearResults();
@@ -135,11 +240,11 @@ el('sync').onclick=()=>run('sync-all');
 el('search').onclick=()=>run(mode);
 async function run(scope){
  document.querySelectorAll('[data-mode]').forEach(b=>b.disabled=true);
- el('bien').disabled=el('sync').disabled=true;updateSyncLabel(scope.startsWith('sync-'));
+ el('refine').disabled=el('restore').disabled=true;el('bien').disabled=el('sync').disabled=true;updateSyncLabel(scope.startsWith('sync-'));
  clearResults();exportSet=book.activeSet;el('sets').disabled=el('newSet').disabled=el('load').disabled=el('reset').disabled=true;el('warnings').replaceChildren();el('search').disabled=true;el('cancel').hidden=false;el('status').textContent='Connecting…';controller=new AbortController();
  let count=0;
  try{
-  const res=await post('/search',{query:{mode:scope,biennium:el('bien').value,from:el('from').value,days:Number(el('days').value),bill:el('bill').value.trim()||null,browse:el('browse').checked,watchOnly:el('watchOnly').checked},profile:profile()},controller.signal);
+  const res=await post('/search',{query:{mode:scope,biennium:el('bien').value,from:el('from').value,days:Number(el('days').value),bill:el('bill').value.trim()||null,alteredOnly:el('altered').checked,watchOnly:el('watchOnly').checked},profile:profile()},controller.signal);
   if(!res.ok)throw Error('Search failed ('+res.status+'). Check the search fields.');
   const reader=res.body.pipeThrough(new TextDecoderStream()).getReader();let pending='';
   while(true){const chunk=await reader.read();if(chunk.done)break;pending+=chunk.value;
@@ -149,7 +254,7 @@ async function run(scope){
     else el('status').textContent=u.message;
    }
   }
- }catch(err){el('status').textContent=err.name==='AbortError'?'Stopped.':err.message;}finally{el('sets').disabled=el('newSet').disabled=el('load').disabled=el('reset').disabled=false;document.querySelectorAll('[data-mode]').forEach(b=>b.disabled=false);el('bien').disabled=el('sync').disabled=false;updateSyncLabel();el('search').disabled=false;el('cancel').hidden=true;}
+ }catch(err){el('status').textContent=err.name==='AbortError'?'Stopped.':err.message;}finally{el('sets').disabled=el('newSet').disabled=el('load').disabled=el('reset').disabled=false;document.querySelectorAll('[data-mode]').forEach(b=>b.disabled=false);el('refine').disabled=el('restore').disabled=false;el('bien').disabled=el('sync').disabled=false;updateSyncLabel();el('search').disabled=false;el('cancel').hidden=true;}
 };
-fetch('/defaults').then(r=>r.json()).then(d=>{defaults=d;setProfile(d.settings);for(const value of d.biennia)el('bien').add(new Option(value,value));periodView(el('bien').value);el('from').value=d.today;el('exportNotes').disabled=false;updateSyncLabel();el('sync').disabled=false;el('search').disabled=false;}).catch(e=>el('status').textContent=e.message);
+fetch('/defaults').then(r=>r.json()).then(d=>{defaults=d;stamp=d.stamp;setProfile(d.settings);for(const value of d.biennia)el('bien').add(new Option(value,value));periodView(el('bien').value);el('from').value=d.today;el('exportNotes').disabled=false;updateSyncLabel();el('sync').disabled=false;el('search').disabled=false;}).catch(e=>el('status').textContent=e.message);
 </script></body></html>

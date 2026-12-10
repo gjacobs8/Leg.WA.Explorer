@@ -36,13 +36,17 @@ internal sealed record BillRow : Result, INotifyPropertyChanged
     public string? Confidence=>Review?.Assessment.Confidence;
     public string Number=>Settings.BillNumber(Document.BillId);
     public Report? Review { get; private set; }
-    public string? Effect => Review?.Assessment.Direction;
+    public string? Override=>HumanEffect;
+    public string? Effect => HumanEffect??Review?.Assessment.Direction;
+    public string EffectSource=>HumanEffect!=null?"Reviewer override":Review!=null?"AI":"";
+
     public int? Score => Review?.Assessment.Score;
     public void Display(Report? review)
     {
         Review=review;
         PropertyChanged?.Invoke(this,new PropertyChangedEventArgs(nameof(Confidence)));
         PropertyChanged?.Invoke(this,new PropertyChangedEventArgs(nameof(Effect)));
+        Changed(nameof(EffectSource));
         PropertyChanged?.Invoke(this,new PropertyChangedEventArgs(nameof(Score)));
     }
     public Result PublicResult(bool[] opts){
@@ -51,9 +55,9 @@ internal sealed record BillRow : Result, INotifyPropertyChanged
         if(opts[0])parts.Add(r.TaskInfo.Public);
         if(opts[1])parts.Add(r.TaskInfo.Position);
         if(opts[3])parts.AddRange(r.Hearings.Select(h=>h.Summary));
-        if(opts[4])parts.Add(r.Move.Sponsor+" "+r.Move.Status+" "+r.Move.History);
+        if(opts[4])parts.Add((r.SponsorLine==""?r.Move.Sponsor:r.SponsorLine)+" "+r.Move.Status+" "+r.Move.History);
         if(opts[5])parts.Add(r.Change+" "+r.Highlights);
         if(opts[7])parts.Add(r.Note);
-        return new Result(r.Document,r.Title,r.Hits,[],string.Join("\n",parts.Where(x=>!string.IsNullOrWhiteSpace(x)))){Participation=opts[6]};
+        return new Result(r.Document,r.Title,r.Hits,[],string.Join("\n",parts.Where(x=>!string.IsNullOrWhiteSpace(x)))){Participation=opts[6],HumanEffect=HumanEffect};
     }
 }

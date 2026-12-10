@@ -21,7 +21,7 @@ public partial class MainWindow
         var a=r.TaskInfo;
         Meetings.ItemsSource=r.Hearings;Meetings.SelectedIndex=0;
         Proposed.ItemsSource=proposals.GetValueOrDefault(r.Number)??[];Proposed.SelectedIndex=0;
-        Timeline.Text=$"{r.Move.Date}   {r.Move.Status}    {r.Move.History}\nPrimary sponsor {r.Move.Sponsor}   •   Introduced {r.Move.Introduced}\n"+
+        Timeline.Text=$"{r.Move.Date}   {r.Move.Status}    {r.Move.History}\nSponsors {r.SponsorLine} • Primary {r.Move.Sponsor}   •   Introduced {r.Move.Introduced}\n"+
             string.Join("\n",(proposals.GetValueOrDefault(r.Number)??[]).Select(p=>p.Name+" "+p.Action))+
             "\nCheck committee documents for proposed substitutes and amendments that may not appear in the feed.";
         ActionDetails.Text=$"{r.Document.BillId}  •  {r.Matches}  •  {r.Change}  {r.Highlights}\n{r.Move.History}\n{a.Position} • {a.Priority} • {a.Stage} • {a.Reviewer}\nNext action  {a.Next}  {a.Due} • Testimony submitted {(a.Submitted?"Yes":"No")}\nPublic  {a.Public}\nPrivate  {a.Private}\n"+
@@ -31,7 +31,7 @@ public partial class MainWindow
         if(Findings==null)return;Findings.Children.Clear();
         if(report==null)return;
         var d=report.Document;var a=report.Assessment;
-        Findings.Children.Add(new TextBlock{Text=$"{d.BillId} • Attention {a.Score} • {a.Direction} • Confidence {a.Confidence}",Margin=new Thickness(8)});
+        Findings.Children.Add(new TextBlock{Text=$"{d.BillId} • Attention {a.Score} • {Choice?.Effect??a.Direction} • {Choice?.EffectSource} • Confidence {a.Confidence}",Margin=new Thickness(8)});
         foreach(var pair in a.Sections??[])Findings.Children.Add(new Expander{Header=pair.Key,IsExpanded=pair.Key=="Summary",
             Content=new TextBox{Text=pair.Value,IsReadOnly=true,TextWrapping=TextWrapping.Wrap},Margin=new Thickness(5)});
         foreach(var quote in a.Evidence){
@@ -97,7 +97,8 @@ public partial class MainWindow
         var log=new StringBuilder();
         try{foreach(var line in await feed.History(r.Document,ct))log.AppendLine(line);}catch(Exception ex)when(!ct.IsCancellationRequested){log.AppendLine(ex.Message);}
         try{var sponsors=await feed.Sponsors(r.Document,ct);journal.Put(Period+"/sponsors",r.Number,sponsors);
-            foreach(var x in sponsors)log.AppendLine($"{x.Role} • {x.Name}  {x.Contact}");}catch(Exception ex)when(!ct.IsCancellationRequested){log.AppendLine(ex.Message);}
+            var directory=journal.Read<Person>(Period+"/people");
+            foreach(var x in sponsors)log.AppendLine($"{x.Role} • {x.Name}{SponsorIndex.Label(directory.GetValueOrDefault(x.Id)??x)}  {x.Contact}");}catch(Exception ex)when(!ct.IsCancellationRequested){log.AppendLine(ex.Message);}
         try{var votes=await feed.Votes(Period,r.Number,ct);journal.Put(Period+"/votes",r.Number,votes);
             foreach(var v in votes.GroupBy(v=>(v.Date,v.Chamber,v.Motion,v.Bill))){
                 log.AppendLine($"{v.Key.Date} {v.Key.Chamber} {v.Key.Bill} • {v.Key.Motion}");

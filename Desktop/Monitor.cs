@@ -12,11 +12,14 @@ public partial class MainWindow
     private readonly string[] categories=["New","Revision","Agenda","Status","Amendment","Ignored revision","High score"];
     private void InitializeMonitor(){
         if(lists!=null)LoadLocal();
-        tray=new Forms.NotifyIcon{Icon=System.Drawing.SystemIcons.Information,Text="WALeg • Double-click to restore"};
+        using var stream=Application.GetResourceStream(new Uri("pack://application:,,,/WALeg.ico")).Stream;
+        using var source=new System.Drawing.Icon(stream,32,32);
+        var icon=(System.Drawing.Icon)source.Clone();
+        tray=new Forms.NotifyIcon{Icon=icon,Text="WALeg • Double-click to restore"};
         void RestoreWindow(){Show();WindowState=WindowState.Normal;Activate();tray.Visible=false;}
         tray.DoubleClick+=(_,_)=>RestoreWindow();tray.BalloonTipClicked+=(_,_)=>{RestoreWindow();Tabs.SelectedIndex=5;};
         StateChanged+=(_,_)=>{if(WindowState==WindowState.Minimized&&prefs.Frequency!="Off"){tray.Visible=true;Hide();}};
-        Closed+=(_,_)=>{timer.Stop();tray.Dispose();};
+        Closed+=(_,_)=>{timer.Stop();tray.Dispose();icon.Dispose();};
         timer.Tick+=async(_,_)=>{
             if(prefs.Frequency=="Off"||active!=null||lists==null||!IsEnabled)return;
             await Work(async ct=>{

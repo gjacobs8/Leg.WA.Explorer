@@ -12,6 +12,8 @@ public sealed record Settings(string[] Whitelist, string[] Blacklist, string Pro
     };
 
     public Dictionary<string,string> Notes {get;init;}=new();
+    public string SetName {get;init;}="";
+    public Dictionary<string,string> Effects {get;init;}=new();
     public string[] WatchList {get;init;}=[];
     public static Settings Parse(string input)=>ListSettings.Parse(input).For();
 

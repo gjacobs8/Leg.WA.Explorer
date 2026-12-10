@@ -28,7 +28,7 @@ public static class BillHtmlExport
         await foreach(var update in reviewer.RunAsync(query,filter,ct))
         {
             if(update.Kind=="warning")throw new InvalidOperationException(update.Message);
-            if(update.Result is {} row)results.Add(row);
+            if(update.Result is {} row)results.Add(row with{HumanEffect=profile.Effects.GetValueOrDefault(Settings.BillNumber(row.Document.BillId))});
         }
         if(results.Count==0)throw new InvalidOperationException($"No archived bills with notes for {biennium}.");
         ct.ThrowIfCancellationRequested();
@@ -38,7 +38,7 @@ public static class BillHtmlExport
     private static string ReviewHtml(Report review,bool summary)
     {
         var a=review.Assessment;
-        var html=new StringBuilder($"<section><h3>AI review · Attention {a.Score}/100 · {E(a.Direction)}</h3>");
+        var html=new StringBuilder($"<section><h3>AI review · {E(review.SearchSet??"Earlier review")} · Attention {a.Score}/100 · {E(a.Direction)}</h3>");
         html.Append($"<p>Confidence {E(a.Confidence)} · {E(review.Model)} · {review.Created.UtcDateTime:yyyy-MM-dd HH:mm} UTC</p>");
         html.Append($"<p class='note'>{E(a.Rationale)}</p>");
         if(!summary){
@@ -71,6 +71,8 @@ public static class BillHtmlExport
                 string title=$"{first.Document.BillId} ({biennium})";
                 list.Append($"<li>{Link(file,title)} — {E(first.Title)} · {E(first.Document.VersionLabel)} · {official}");
                 if(!string.IsNullOrWhiteSpace(first.Note))list.Append($"<div class='note'><strong>Note</strong> {E(first.Note)}</div>");
+                if(first.SponsorLine.Length>0)list.Append($"<p>{E(first.Party)} · {E(first.SponsorLine)}</p>");
+                if(first.HumanEffect!=null)list.Append($"<p><strong>Reviewer override · {E(first.HumanEffect)}</strong></p>");
                 var reviews=group.Select(row=>scores?.GetValueOrDefault(ScoreStore.Key(row.Document))).OfType<Report>().ToArray();
                 foreach(var review in reviews)list.Append(ReviewHtml(review,true));
                 list.Append("</li>");
@@ -80,6 +82,8 @@ public static class BillHtmlExport
                     var d=r.Document;
                     body.Append($"<article><h2>{E(d.VersionLabel)}</h2><p>{E(r.Title)}</p>");
                     if(!string.IsNullOrWhiteSpace(r.Note)) body.Append($"<p class='note'><strong>Note</strong> {E(r.Note)}</p>");
+                    if(r.SponsorLine.Length>0)body.Append($"<p>{E(r.Party)} · {E(r.SponsorLine)}</p>");
+                    if(r.HumanEffect!=null)body.Append($"<p><strong>Reviewer override · {E(r.HumanEffect)}</strong></p>");
                     if(scores?.GetValueOrDefault(ScoreStore.Key(d)) is {} review)body.Append(ReviewHtml(review,false));
                     if(r.Participation)body.Append("<p>"+Link("https://app.leg.wa.gov/CSI/","Committee sign-in and testimony")+" · "+Link("https://app.leg.wa.gov/committeeschedules/Home","Committee documents")+"</p>");
                     body.Append(Link(BillText.OfficialUri(d.Url).AbsoluteUri,"Official text for this version"));

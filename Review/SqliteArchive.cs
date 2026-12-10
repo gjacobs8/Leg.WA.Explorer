@@ -182,7 +182,7 @@ internal sealed class SqliteArchive : IDisposable
                 json_extract(document,'$.Name') DESC,revision DESC) AS position
               FROM versions WHERE ($only IS NULL OR number=$only) AND ($revision IS NULL OR revision=$revision))
 
-            SELECT document,title,CASE WHEN $hasTerms AND id IN candidates THEN body END
+            SELECT document,title,CASE WHEN $hasTerms AND id IN candidates THEN body END, CASE WHEN $sponsors THEN substr(body,1,6000) END
             FROM versions
             WHERE id IN (SELECT id FROM ranked WHERE position=1)
               AND ($includeIgnored OR number NOT IN (SELECT value FROM json_each($ignored)))
@@ -200,6 +200,7 @@ internal sealed class SqliteArchive : IDisposable
         cmd.Parameters.AddWithValue("$watched",JsonSerializer.Serialize(watched));
         cmd.Parameters.AddWithValue("$watchOnly",query.WatchOnly);
         cmd.Parameters.AddWithValue("$prefiled",query.Mode=="prefiled");
+        cmd.Parameters.AddWithValue("$sponsors",query.ShowSponsors);
         cmd.Parameters.AddWithValue("$browse",query.Browse);
         cmd.Parameters.AddWithValue("$hasTerms",terms.Length!=0);
         int count=0;
@@ -211,7 +212,7 @@ internal sealed class SqliteArchive : IDisposable
             List<Hit> hits=reader.IsDBNull(2) ? [] : matcher.Find(reader.GetString(2));
             if(!query.Browse && terms.Length!=0 && hits.Count==0 && !watched.Contains(Settings.BillNumber(doc.BillId))) continue;
             count++;
-            yield return new("match",doc.BillId,new(doc,reader.GetString(1),hits,[],profile.Notes.GetValueOrDefault(Settings.BillNumber(doc.BillId),"")));
+            yield return new("match",doc.BillId,new(doc,reader.GetString(1),hits,[],profile.Notes.GetValueOrDefault(Settings.BillNumber(doc.BillId),"")){Header=reader.IsDBNull(3)?null:reader.GetString(3)});
         }
         reader.Close();
         using var total=Command("SELECT COUNT(*) FROM versions");
