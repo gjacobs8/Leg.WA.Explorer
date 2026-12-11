@@ -34,7 +34,7 @@ article ins{color:#125334;background:#e5f7ed}article del{color:#8f281a;backgroun
 <details open><summary>Search displayed bills</summary>
 <div class="row"><label>Expression<input id="expression" placeholder="tax AND levy"></label>
 <label>Text<select id="part"><option>All text</option><option>Added and new sections</option><option>Deleted</option></select></label>
-<label>Sponsor<input id="sponsor" value="ALL" list="sponsor-options"><datalist id="sponsor-options"><option value="ALL"></option></datalist></label><label>Committee<input id="committee" value="ALL" list="committee-options"><datalist id="committee-options"><option value="ALL"></option></datalist></label>
+<label>Sponsor<input id="sponsor" value="ALL" placeholder="ALL" list="sponsor-options"><datalist id="sponsor-options"><option value="ALL"></option></datalist></label><label>Committee<input id="committee" value="ALL" placeholder="ALL" list="committee-options"><datalist id="committee-options"><option value="ALL"></option></datalist></label>
 <button id="refine">Search displayed bills</button><button id="restore">Clear advanced</button></div></details>
 <dialog id="notes" style="position:fixed;top:6%;max-width:min(680px,94vw);max-height:82vh;overflow:auto;border:1px solid #91aa9d;border-radius:10px">
 <button style="float:right" onclick="this.parentNode.close()">Close</button><h2 id="heading"></h2>
@@ -276,9 +276,10 @@ for(const field of ['committee','sponsor']){
  }
  input.addEventListener('input',()=>{if(Array.from(list.options).some(o=>o.value===input.value))commit();});
  input.addEventListener('change',commit);
+ input.addEventListener('blur',()=>{if(!input.value.trim())commit();});
  input.addEventListener('keydown',e=>{if(e.key==='Enter')commit();});
  input.addEventListener('focus',async ()=>{
-  if(input.value==='ALL')input.select();
+  if(input.value==='ALL')input.value='';
   const period=el('bien').value,key=period+'/'+field;
   if(!period)return;
   if(!optionLoads.has(key))optionLoads.set(key,fetch('/filter-options?'+new URLSearchParams({period,field})).then(r=>{
