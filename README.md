@@ -62,7 +62,9 @@ The far-left column displays the shared bill note from the selected settings fil
 
 ## Named lists and HTML export
 
-Choose **Gender**, **Sheriff**, **Firearms / 2A**, **Local Government**, **Parental Rights**, **Taxes**, **Law Offices**, **Constitutional Review**, or **Default** in the list set dropdown. There are 24 editable starter sets in total. Use **New set** to create another topic. **Edit lists** lets you rename the set and edit search terms, ignored bill numbers and watched bill numbers. The desktop saves changes into the currently selected settings file. Older single-list settings open as a Default set.
+Choose **School Legislation** for Washington K–12 duties, funding, board authority and deadlines. Use **Columns…** above the desktop grid to choose which columns to display and copy to Excel. This preference is saved with the selected settings file.
+
+Choose **Gender**, **Sheriff**, **Firearms / 2A**, **Local Government**, **Parental Rights**, **Taxes**, **Law Offices**, **Constitutional Review**, or **Default** in the list set dropdown. There are 25 editable starter sets in total. Use **New set** to create another topic. **Edit lists** lets you rename the set and edit search terms, ignored bill numbers and watched bill numbers. The desktop saves changes into the currently selected settings file. Older single-list settings open as a Default set.
 
 **Law Offices** looks for potential compliance changes for firms, lawyers and staff, including employer obligations. Verify effective dates and enacted text before relying on a result. This bill search does not monitor separate court rules, bar notices or agency rulemaking.
 

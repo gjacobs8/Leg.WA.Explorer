@@ -91,6 +91,7 @@ public partial class MainWindow : Window
     private void ApplyLists(ListSettings book,bool clearResults)
     {
         lists=book; settings=book.For();Period=(string)Biennium.SelectedItem;
+        ApplyGridColumns(book);
         updatingSets=true;
         try{Sets.ItemsSource=book.ListSets.Select(s=>s.Name).ToArray();Sets.SelectedItem=book.ActiveSet;}
         finally{updatingSets=false;}
