@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -39,18 +40,27 @@ public partial class MainWindow
 
     internal static string FormatGridRows(IEnumerable<BillRow> rows, IEnumerable<DataGridColumn> columns)
     {
-        // Read the same bindings as the grid, including columns or rows outside the viewport.
-        var cells = columns.Select(column =>
+        var paths = columns.Select(column =>
         {
-            var cell = new TextBlock();
-            if (column.ClipboardContentBinding is { } binding)
-                BindingOperations.SetBinding(cell, TextBlock.TextProperty, binding);
-            return cell;
+            var binding = column.ClipboardContentBinding as Binding
+                ?? (column as DataGridBoundColumn)?.Binding as Binding;
+            return binding?.Path?.Path?.Split('.') ?? Array.Empty<string>();
         }).ToArray();
-        return SpreadsheetRows.Format(rows.Select(row => cells.Select(cell =>
+
+        // The grid uses simple property paths. Read them directly so virtualized cells
+        // and detached WPF controls do not need a layout or dispatcher pass.
+        return SpreadsheetRows.Format(rows.Select(row => paths.Select(path => ReadCell(row, path))));
+    }
+
+    private static string ReadCell(BillRow row, string[] path)
+    {
+        if (path.Length == 0) return "";
+        object? value = row;
+        foreach (var name in path)
         {
-            cell.DataContext = row;
-            return cell.Text;
-        })));
+            if (value == null) return "";
+            value = TypeDescriptor.GetProperties(value)[name]?.GetValue(value);
+        }
+        return value?.ToString() ?? "";
     }
 }
