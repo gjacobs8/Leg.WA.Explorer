@@ -29,12 +29,13 @@
                     <Button ToolTip="Open the local folder containing bills and SQLite records." Click="OpenArchive">Open Bills folder</Button>
                     <Button Name="ProfileButton" Click="LoadProfile">Select settings…</Button>
                     <TextBlock Name="ProfileName" VerticalAlignment="Center"/>
+                    <TextBlock x:Name="Health" TextWrapping="Wrap" Width="990" Height="22"/>
                 </WrapPanel>
                 <WrapPanel Name="SetActions" Margin="0,5,0,3">
                     <TextBlock Text="List set" VerticalAlignment="Center" Margin="2,0,6,0"/>
                     <ComboBox ToolTip="Choose a topic. All Bills includes bills without matching keywords." Name="Sets" Width="210" SelectionChanged="SetChanged" Margin="0,0,8,0" AutomationProperties.Name="List set" Height="28"/>
                     <CheckBox VerticalAlignment="Center" Name="EverySet" Content="All sets" ToolTip="Use the selected prompt for scoring. Watch and ignore edits target the selected set."/>
-                    <Button ToolTip="Edit this set’s search terms, watch list, ignored bills and prompt." Click="EditSet">Edit lists…</Button>
+                    <Button ToolTip="Edit this set’s search terms, watch list, ignored bills and prompt." Click="EditSet" Margin="10,0,8,5">Edit lists…</Button>
                     <Button ToolTip="Create an independent topic and scoring prompt." Click="NewSet">New set…</Button>
                     <Button ToolTip="Remove the current search set from this profile." Click="DeleteSet">Delete set</Button>
                 </WrapPanel>
@@ -89,7 +90,7 @@
                     <CheckBox ToolTip="Show ignored bills so you can inspect or restore them." Name="IncludeIgnored" Margin="8,0" VerticalAlignment="Center" Content="Include ignored bills"/>
                     <Button Click="ExportHtml" ToolTip="Choose all search results or only the visible dashboard rows">Export results…</Button>
                     <Button Name="ExportNotesButton" Click="ExportNotes" ToolTip="Only archived bills with shared or public notes, including ignored bills">Export notes only…</Button>
-                    <Button Click="ChooseGridColumns" ToolTip="Choose the visible result columns and the columns copied to Excel." RenderTransformOrigin="4.769,0.654" Content="Columns…" HorizontalAlignment="Right" Margin="25,0,8,5"/>
+                    <Button Click="ChooseGridColumns" ToolTip="Choose the visible result columns and the columns copied to Excel." RenderTransformOrigin="4.769,0.654" Content="Columns…" HorizontalAlignment="Right" Margin="187,0,8,5"/>
                 </WrapPanel>
             </StackPanel>
             <DataGrid Grid.Row="1" Name="Results" ColumnReordered="ResultsColumnReordered" MouseDoubleClick="BillDoubleClick" LoadingRow="ResultRowLoaded" AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Extended" SelectionUnit="FullRow" ClipboardCopyMode="ExcludeHeader" CommandManager.PreviewExecuted="ResultsCopyCommand" ToolTip="Select bill rows with Ctrl or Shift. Press Ctrl+C to copy them for Excel." SelectionChanged="Selection" HeadersVisibility="Column">
