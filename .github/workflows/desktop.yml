@@ -1,0 +1,53 @@
+name: Windows desktop build
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  desktop:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Build solution
+        run: dotnet build WALeg.sln --configuration Release
+
+      - name: Run unit and WPF tests
+        run: dotnet test Tests/Tests.csproj --configuration Release --no-build
+
+      - name: Run workflow checks
+        run: dotnet run --project Checks/Checks.csproj --configuration Release --no-build
+
+      - name: Publish standalone desktop app
+        run: >-
+          dotnet publish Desktop/Desktop.csproj --configuration Release
+          --runtime win-x64 --self-contained true
+          -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
+          -p:DebugType=None -p:DebugSymbols=false --output publish/desktop
+
+      - name: Verify executable and default settings
+        shell: pwsh
+        run: |
+          foreach ($name in 'WALeg.Desktop.exe', 'settings.json') {
+            if (!(Test-Path -LiteralPath "publish/desktop/$name" -PathType Leaf)) {
+              throw "Missing desktop artifact file $name"
+            }
+          }
+
+      - name: Upload desktop app
+        uses: actions/upload-artifact@v4
+        with:
+          name: WALeg-Desktop-win-x64
+          path: publish/desktop/
+          if-no-files-found: error

@@ -118,6 +118,22 @@ public sealed class DeskTests : IDisposable
     }
 #if WINDOWS
     [Fact]
+    public void CopyReadsNestedAndEmptyGridCellsOutsideViewport(){
+        Exception? failure=null;
+        var thread=new Thread(()=>{
+            try{
+                System.Windows.Controls.DataGridTextColumn Column(string path)=>new(){Binding=new System.Windows.Data.Binding(path)};
+                var text=MainWindow.FormatGridRows([Row("1020"),Row(note:"Review\nsoon")],
+                    [Column("Document.BillId"),Column("Score"),Column("Note")]);
+                Assert.Equal("HB 1020\t\t\r\nHB 1001\t\tReview soon",text);
+            }catch(Exception ex){failure=ex;}
+        });
+        thread.SetApartmentState(ApartmentState.STA);thread.Start();
+        Assert.True(thread.Join(TimeSpan.FromSeconds(20)));
+        if(failure!=null)System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
+    }
+
+    [Fact]
     public void DataGridCanSelectOtherBillAfterReview(){
         Exception? failure=null;
         var thread=new Thread(()=>{

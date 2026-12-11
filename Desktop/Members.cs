@@ -62,8 +62,41 @@ public partial class MainWindow
         var query=Field("");query.Width=180;bar.Children.Add(new TextBlock{Text="Name or district   "});bar.Children.Add(query);
         var save=new Button{Content="Save voting report…"};bar.Children.Add(save);
         var link=new Button{Content="Verify selected bill"};bar.Children.Add(link);
-        var ids=new ComboBox{ItemsSource=votes.Keys.Order().ToArray(),Width=100,SelectedIndex=0};bar.Children.Add(ids);
-        link.Click+=(_,_)=>{if(ids.SelectedItem is string n)Go($"https://app.leg.wa.gov/billsummary/?BillNumber={n}&Year={session[..4]}");};
+        var ids=new ComboBox{
+            ItemsSource=votes.Keys.Order().ToArray(), IsEditable=true, IsTextSearchEnabled=false,
+            Width=118, Text=Choice?.Number ?? votes.Keys.Order().FirstOrDefault() ?? "",
+            ToolTip="Type a bill number or choose a cached bill. Selecting a different bill in the main grid updates this field."
+        };
+        bar.Children.Add(ids);
+        var targetPeriod=session;
+        string? followedBill=null;
+        void FollowGrid(object? source,EventArgs args){
+            var row=Results.CurrentItem as BillRow;
+            if(row==null || !Results.SelectedItems.Contains(row))row=Choice;
+            if(row==null){followedBill=null;return;}
+            if(followedBill==row.SelectionKey)return;
+            followedBill=row.SelectionKey;
+            if(targetPeriod!=row.Document.Biennium){
+                targetPeriod=row.Document.Biennium;
+                ids.ItemsSource=journal.Read<Ballot[]>(targetPeriod+"/votes").Keys.Order().ToArray();
+            }
+            ids.Text=row.Number;
+            link.ToolTip="Open the official bill page for "+targetPeriod;
+        }
+        void VerifyBill(){
+            string number;
+            try{number=Settings.BillNumber(ids.Text);}
+            catch(ArgumentException){
+                MessageBox.Show(Window.GetWindow(ids),"Enter a four-digit bill number, such as 5029 or SB 5029.","Verify bill");
+                ids.Focus();
+                return;
+            }
+            Go($"https://app.leg.wa.gov/billsummary/?BillNumber={number}&Year={targetPeriod[..4]}");
+        }
+        link.Click+=(_,_)=>VerifyBill();
+        ids.PreviewKeyDown+=(_,key)=>{
+            if(key.Key==System.Windows.Input.Key.Enter && !ids.IsDropDownOpen){key.Handled=true;VerifyBill();}
+        };
         var list=new ListBox{Width=250};DockPanel.SetDock(list,Dock.Left);panel.Children.Add(list);
         var detail=new TextBox{IsReadOnly=true,TextWrapping=TextWrapping.Wrap,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};panel.Children.Add(detail);
         var window=new Window{Title=$"{session} • Members • {votes.Count} bills with roll call lookups • ★ selected district",Owner=this,Content=panel,Width=980,Height=670};
@@ -80,6 +113,13 @@ public partial class MainWindow
             try{if(file.ShowDialog(window)==true)File.WriteAllText(file.FileName,$"{session} • Loaded roll calls only. Verify motions and votes on official bill pages.\n"+string.Join("\n\n",list.Items.Cast<ListBoxItem>().Select(i=>Detail((Person)i.Tag))));}
             catch(Exception ex){MessageBox.Show(window,ex.Message);}
         };
+        Results.SelectionChanged+=FollowGrid;
+        Results.CurrentCellChanged+=FollowGrid;
+        window.Closed+=(_,_)=>{
+            Results.SelectionChanged-=FollowGrid;
+            Results.CurrentCellChanged-=FollowGrid;
+        };
+        FollowGrid(null,EventArgs.Empty);
         window.Show();
     });
 }

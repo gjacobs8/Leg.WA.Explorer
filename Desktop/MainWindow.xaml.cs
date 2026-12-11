@@ -139,6 +139,10 @@ public partial class MainWindow : Window
     private void ResultRowLoaded(object sender,DataGridRowEventArgs e)
     {
         var menu=new ContextMenu();
+        var copy=new MenuItem{Header="Copy rows for Excel",InputGestureText="Ctrl+C"};
+        copy.Click+=(_,_)=>CopyGridRows(e.Row.Item as BillRow);
+        menu.Items.Add(copy);
+        menu.Items.Add(new Separator());
         var ignore=new MenuItem{Header="Add to Ignore list"};
         var watch=new MenuItem{Header="Add to Watch list"};
         ignore.Click+=IgnoreBill;
