@@ -18,6 +18,18 @@ public class BillReadingTests
         Assert.Equal(restore,search.RestoresOriginal(previous));
         Assert.Equal(empty,search.IsEmpty);
     }
+    [Theory]
+    [InlineData("Ana De La Cruz","De La Cruz","Democrat","De La Cruz, Ana (D)")]
+    [InlineData("Peter Abbarno","Abbarno","R","Abbarno, Peter (R)")]
+    [InlineData("Jean Smith-Jones","Smith-Jones","Independent","Smith-Jones, Jean (i)")]
+    public void DirectoryLabelMatchesStoredSponsorName(string name,string last,string party,string label){
+        var member=new Person("1",name,"House",party,"1","",LastName:last);
+        Assert.Equal(label,DirectoryFilter.SponsorLabel(member));
+        Assert.Equal(name,DirectoryFilter.Term(label,true));
+        Assert.Equal("",DirectoryFilter.Term(" ALL ",true));
+        Assert.Equal("",DirectoryFilter.Term("ALL",false));
+        Assert.Equal("Health (Joint)",DirectoryFilter.Term("Health (Joint)",false));
+    }
     static readonly Person[] Members=[
         new("1","Peter Abbarno","House","R","20",""),
         new("2","Liz Berry","House","D","36",""),

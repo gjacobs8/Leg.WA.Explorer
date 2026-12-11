@@ -34,7 +34,7 @@ article ins{color:#125334;background:#e5f7ed}article del{color:#8f281a;backgroun
 <details open><summary>Search displayed bills</summary>
 <div class="row"><label>Expression<input id="expression" placeholder="tax AND levy"></label>
 <label>Text<select id="part"><option>All text</option><option>Added and new sections</option><option>Deleted</option></select></label>
-<label>Sponsor<input id="sponsor" list="sponsor-options"><datalist id="sponsor-options"></datalist></label><label>Committee<input id="committee" list="committee-options"><datalist id="committee-options"></datalist></label>
+<label>Sponsor<input id="sponsor" value="ALL" placeholder="ALL" list="sponsor-options"><datalist id="sponsor-options"><option value="ALL"></option></datalist></label><label>Committee<input id="committee" value="ALL" placeholder="ALL" list="committee-options"><datalist id="committee-options"><option value="ALL"></option></datalist></label>
 <button id="refine">Search displayed bills</button><button id="restore">Clear advanced</button></div></details>
 <dialog id="notes" style="position:fixed;top:6%;max-width:min(680px,94vw);max-height:82vh;overflow:auto;border:1px solid #91aa9d;border-radius:10px">
 <button style="float:right" onclick="this.parentNode.close()">Close</button><h2 id="heading"></h2>
@@ -102,7 +102,7 @@ function child(parent,tag,text){const n=document.createElement(tag);n.textConten
 function result(u){
  exportRows.push(u.result);el('export').disabled=false;
  const row=u.result,d=row.document,a=child(el('results'),'article','');
- visibleRows.push({a,u});
+ const item={a,u,advanced:true};visibleRows.push(item);a.hidden=!directoryMatches(u);
  a.title='Double-click for the official bill summary. Right-click for notes and reviews.';
  a.ondblclick=e=>{if(!e.target.closest('a,button,summary'))window.open(u.url,'_blank','noopener');};
  const note=child(a,'strong',row.note||'');child(a,'h3',d.billId+' · '+d.versionLabel);if(row.title)child(a,'p',row.title);child(a,'small','R/D · '+row.party+'   '+row.sponsorSummary).title='One letter per listed sponsor in order. D = Democrat, R = Republican, i = independent, — = unknown.';
@@ -202,28 +202,28 @@ async function openNotes(u,update){
 }
 el('refine').onclick=async()=>{
  const expression=el('expression').value.trim();
- const empty=!expression && !el('sponsor').value.trim() && !el('committee').value.trim() && el('part').selectedIndex===0 && !el('altered').checked;
+ const empty=!expression && el('part').selectedIndex===0 && !el('altered').checked;
  if(empty || (expressionApplied && !expression))restoreRows();
  if(empty)return;
  const current=visibleRows.filter(x=>!x.a.hidden);
  if(!current.length){el('status').textContent='No displayed bills. Clear advanced or run a set search.';return;}
  el('refine').disabled=true;
  try{
-  const keys=new Set(await jsonPost('/refine',{keys:current.map(x=>x.u.key),expression,part:el('part').selectedIndex,sponsor:el('sponsor').value,committee:el('committee').value,altered:el('altered').checked}));
+  const keys=new Set(await jsonPost('/refine',{keys:current.map(x=>x.u.key),expression,part:el('part').selectedIndex,sponsor:'',committee:'',altered:el('altered').checked}));
   if(!visibleRows.includes(current[0]))return;
   expressionApplied=!!expression;
-  for(const {a,u} of current)a.hidden=!keys.has(u.key);
-  el('status').textContent=keys.size+' of '+current.length+' displayed bills';el('export').disabled=!keys.size;
+  for(const item of visibleRows)item.advanced=keys.has(item.u.key);
+  applyDirectory();
+
  }catch(err){el('status').textContent=err.message;}finally{el('refine').disabled=false;}
 };
 function restoreRows(){
  expressionApplied=false;
- for(const {a} of visibleRows)a.hidden=false;
- el('status').textContent=visibleRows.length+' bills';el('export').disabled=!visibleRows.length;
+ for(const item of visibleRows)item.advanced=true;
+ applyDirectory();
 }
 el('restore').onclick=()=>{
- restoreRows();
- for(const id of ['expression','sponsor','committee'])el(id).value='';
+ resetDirectory();restoreRows();el('expression').value='';
  el('part').selectedIndex=0;
 };
 el('expression').onkeydown=e=>{if(e.key==='Enter')el('refine').click();};
@@ -248,8 +248,38 @@ function periodView(next){
  book.period=next;showSet();clearResults();
 }
 const optionLoads=new Map();
+const directoryTerms={committee:'',sponsor:''};
+function directoryMatches(u){
+ return (u.sponsors||'').toLowerCase().includes(directoryTerms.sponsor) &&
+        (u.committees||'').toLowerCase().includes(directoryTerms.committee);
+}
+function applyDirectory(){
+ let count=0;
+ for(const item of visibleRows){
+  item.a.hidden=!item.advanced || !directoryMatches(item.u);
+  if(!item.a.hidden)count++;
+ }
+ el('status').textContent=count+' of '+visibleRows.length+' displayed bills';
+ el('export').disabled=count===0;
+}
+function resetDirectory(){
+ for(const field of ['committee','sponsor']){el(field).value='ALL';directoryTerms[field]='';}
+}
 for(const field of ['committee','sponsor']){
- el(field).addEventListener('focus',async ()=>{
+ const input=el(field),list=el(field+'-options');
+ function commit(){
+  const value=input.value.trim();
+  const option=Array.from(list.options).find(o=>o.value.toLowerCase()===value.toLowerCase());
+  directoryTerms[field]=value.toUpperCase()==='ALL'?'':(option?.dataset.term??value).toLowerCase();
+  if(!value)input.value='ALL';
+  applyDirectory();
+ }
+ input.addEventListener('input',()=>{if(Array.from(list.options).some(o=>o.value===input.value))commit();});
+ input.addEventListener('change',commit);
+ input.addEventListener('blur',()=>{if(!input.value.trim())commit();});
+ input.addEventListener('keydown',e=>{if(e.key==='Enter')commit();});
+ input.addEventListener('focus',async ()=>{
+  if(input.value==='ALL')input.value='';
   const period=el('bien').value,key=period+'/'+field;
   if(!period)return;
   if(!optionLoads.has(key))optionLoads.set(key,fetch('/filter-options?'+new URLSearchParams({period,field})).then(r=>{
@@ -257,18 +287,20 @@ for(const field of ['committee','sponsor']){
   }));
   try{
    const options=await optionLoads.get(key);
-   if(el('bien').value===period)el(field+'-options').replaceChildren(...options.map(value=>new Option(value,value)));
+   if(el('bien').value===period)list.replaceChildren(new Option('ALL','ALL'),...options.map(({label,term})=>{
+    const option=new Option(label,label);option.dataset.term=term;return option;
+   }));
    if(!options.length)optionLoads.delete(key);
   }catch{optionLoads.delete(key);}
  });
 }
-el('bien').onchange=()=>{for(const field of ['committee','sponsor']){el(field).value='';el(field+'-options').replaceChildren();}profile();periodView(el('bien').value);updateSyncLabel();};
+el('bien').onchange=()=>{resetDirectory();for(const field of ['committee','sponsor'])el(field+'-options').replaceChildren(new Option('ALL','ALL'));profile();periodView(el('bien').value);updateSyncLabel();};
 el('sync').onclick=()=>run('sync-all');
 el('search').onclick=()=>run(mode);
 async function run(scope){
  document.querySelectorAll('[data-mode]').forEach(b=>b.disabled=true);
  el('refine').disabled=el('restore').disabled=true;el('bien').disabled=el('sync').disabled=true;updateSyncLabel(scope.startsWith('sync-'));
- clearResults();exportSet=book.activeSet;el('sets').disabled=el('newSet').disabled=el('load').disabled=el('reset').disabled=true;el('warnings').replaceChildren();el('search').disabled=true;el('cancel').hidden=false;el('status').textContent='Connecting…';controller=new AbortController();
+ resetDirectory();clearResults();exportSet=book.activeSet;el('sets').disabled=el('newSet').disabled=el('load').disabled=el('reset').disabled=true;el('warnings').replaceChildren();el('search').disabled=true;el('cancel').hidden=false;el('status').textContent='Connecting…';controller=new AbortController();
  let count=0;
  try{
   const res=await post('/search',{query:{mode:scope,biennium:el('bien').value,from:el('from').value,days:Number(el('days').value),bill:el('bill').value.trim()||null,alteredOnly:el('altered').checked,watchOnly:el('watchOnly').checked},profile:profile()},controller.signal);

@@ -21,6 +21,8 @@ internal sealed record BillRow : Result, INotifyPropertyChanged
     public string Highlights="";
     public bool Watched,Hidden,Stale;
     public Observation Snapshot=null!;
+    public string FilterSponsors {get;init;}="";
+    public string FilterCommittees {get;init;}="";
     public Movement Move {get;set;}=new();
     private Assignment taskInfo=new();
     public Assignment TaskInfo {

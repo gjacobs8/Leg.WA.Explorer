@@ -74,9 +74,9 @@
                         <ComboBoxItem Content="Deleted only"/>
                     </ComboBox>
                     <TextBlock Text="  Sponsor " VerticalAlignment="Center"/>
-                    <ComboBox ToolTip="Select a sponsor for this biennium or type a partial name to filter displayed bills." Name="BySponsor" IsTextSearchEnabled="False" DropDownOpened="FilterOpened" Width="175" Height="28"/>
+                    <ComboBox ToolTip="Select a sponsor for this biennium or type a partial name to filter displayed bills." Name="BySponsor" Text="ALL" IsEditable="True" IsTextSearchEnabled="False" SelectionChanged="DirectorySelectionChanged" LostKeyboardFocus="DirectoryFocusLost" KeyUp="DirectoryKey" DropDownOpened="FilterOpened" Width="175" Height="28"/>
                     <TextBlock Text="  Committee " VerticalAlignment="Center"/>
-                    <ComboBox ToolTip="Select a committee for this biennium or type a partial name to filter displayed bills." Name="ByCommittee" IsTextSearchEnabled="False" DropDownOpened="FilterOpened" Width="175" Height="28"/>
+                    <ComboBox ToolTip="Select a committee for this biennium or type a partial name to filter displayed bills." Name="ByCommittee" Text="ALL" IsEditable="True" IsTextSearchEnabled="False" SelectionChanged="DirectorySelectionChanged" LostKeyboardFocus="DirectoryFocusLost" KeyUp="DirectoryKey" DropDownOpened="FilterOpened" Width="175" Height="28"/>
                     <Button ToolTip="Apply these conditions only to the visible bills. Repeat to narrow again. Leave the fields blank to restore the list." Click="RefineClick" Content="Search bills" Margin="10,0,8,5"/>
                     <Button ToolTip="Restore the original rows and dashboard selection without a database search." Click="ClearAdvancedClick" Content="Clear"/>
                     <Button ToolTip="Clear filters and reset the search controls." Click="ClearFilters">Reset filters</Button>

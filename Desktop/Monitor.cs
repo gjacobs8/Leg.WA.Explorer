@@ -24,7 +24,7 @@ public partial class MainWindow
             if(prefs.Frequency=="Off"||active!=null||lists==null||!IsEnabled)return;
             await Work(async ct=>{
                 await SyncSelected(ct);
-                if(Scope.SelectedIndex==0 && Bill.Text=="" && Expr.Text=="" && Part.SelectedIndex==0 && ByCommittee.Text=="" && BySponsor.Text=="" && WatchOnly.IsChecked!=true)
+                if(Scope.SelectedIndex==0 && Bill.Text=="" && Expr.Text=="" && Part.SelectedIndex==0 && !DirectoryActive && WatchOnly.IsChecked!=true)
                     await SearchSelected(ct);
                 else await ScanWatch(ct);
                 Digest();

@@ -101,6 +101,8 @@ public partial class MainWindow
         var ignored=journal.Read<string>(Space+"/ignoredVersions");
         var ignoreNumbers=sets.SelectMany(s=>s.IgnoreList).ToHashSet();
         if(ignoreNumbers.Count>0 && query.Mode=="archive" && !query.WatchOnly){query=query with{IncludeIgnored=true};search=search with{WatchList=watch.Union(ignoreNumbers).ToArray()};}
+        var directory=journal.Read<Person>(period+"/people");
+        var co=journal.Read<Person[]>(period+"/sponsors");
         var previousScores=journal.Read<int>(Topic+"/lastScore");
         await Task.Run(async ()=>{
             await foreach(var u in reviewer.RunAsync(query,search,ct)){
@@ -127,7 +129,9 @@ public partial class MainWindow
                     if(ignored.TryGetValue(n,out var prev)&&prev!=key)alerts.Add("Ignored revision • "+d.BillId+" changed");
                     ignored[n]=key;continue;
                 }
-                var item=new BillRow(r with{Hearings=events,Hits=hits,HumanEffect=profile.Effects.GetValueOrDefault(n)}){Move=move,TaskInfo=tasks.GetValueOrDefault(n)??new(),
+                var item=new BillRow(r with{Hearings=events,Hits=hits,HumanEffect=profile.Effects.GetValueOrDefault(n)}){Move=move,
+                    FilterSponsors=string.Join(" ",r.SponsorNames)+" "+r.SponsorLine+" "+move.Sponsor+" "+directory.GetValueOrDefault(move.SponsorId)?.Name+" "+string.Join(" ",(co.GetValueOrDefault(n)??[]).Select(p=>p.Name)),
+                    FilterCommittees=move.Status+" "+move.History+" "+string.Join(" ",events.Select(h=>h.Committee)),TaskInfo=tasks.GetValueOrDefault(n)??new(),
                     Matches=string.Join(", ",(originalInclude?eligible:visible).Select(x=>x.Name)),Hidden=visible.Length==0,Watched=watch.Contains(n)};
                 item.Display(stored.GetValueOrDefault(key));
                 var obs=new Observation(key,move.Status+move.Date+move.History,JsonSerializer.Serialize(events),JsonSerializer.Serialize(proposals.GetValueOrDefault(n)??[]),item.Score);
@@ -184,7 +188,7 @@ public partial class MainWindow
     private void SetFilter(string key){
         Filter=key;
         filters.TryGetValue(key,out var f);
-        Results.Items.Filter=f==null && narrowed==null?null:obj=>obj is BillRow r && (narrowed==null||narrowed.Contains(ScoreStore.Key(r.Document))) && (f==null||f(r));
+        Results.Items.Filter=f==null && narrowed==null && !DirectoryActive?null:obj=>obj is BillRow r && DirectoryMatches(r) && (narrowed==null||narrowed.Contains(ScoreStore.Key(r.Document))) && (f==null||f(r));
         Status.Text=$"{Results.Items.Count} displayed • {key}";
     }
     private void Dashboard(){
@@ -203,7 +207,7 @@ public partial class MainWindow
         };
         Cards.Children.Clear();
         foreach(var pair in filters){
-            var button=new Button{ToolTip="Show "+pair.Key.ToLowerInvariant()+" within the current results",Content=pair.Key+"  "+rows.Count(r=>(narrowed==null||narrowed.Contains(ScoreStore.Key(r.Document)))&&pair.Value(r)),Padding=new Thickness(9,6,9,6)};
+            var button=new Button{ToolTip="Show "+pair.Key.ToLowerInvariant()+" within the current results",Content=pair.Key+"  "+rows.Count(r=>DirectoryMatches(r)&&(narrowed==null||narrowed.Contains(ScoreStore.Key(r.Document)))&&pair.Value(r)),Padding=new Thickness(9,6,9,6)};
             button.Click+=(_,_)=>SetFilter(pair.Key);Cards.Children.Add(button);
         }
         var sync=journal.Read<string>(Period+"/sync");

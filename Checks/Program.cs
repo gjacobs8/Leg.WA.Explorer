@@ -173,7 +173,7 @@ try
     using var directoryFixture=new Fixture();
     using var directoryHttp=new HttpClient(directoryFixture);
     var directory=new ActivityFeed(new LegislatureClient(directoryHttp));
-    Check((await directory.FilterOptions("2025-26","sponsor",journal,default)).SequenceEqual(new[]{"Liz Berry","Peter Abbarno"}),"complete sponsor choices sorted by name");
+    Check((await directory.FilterOptions("2025-26","sponsor",journal,default)).SequenceEqual(new[]{"Abbarno, Peter (R)","Berry, Liz (D)"}),"complete sponsor choices sorted by name");
     Check((await directory.FilterOptions("2025-26","committee",journal,default)).SequenceEqual(new[]{"Finance","House Finance"}),"committee choices include hearing names");
     directoryFixture.DirectoryUnavailable=true;
     Check((await directory.FilterOptions("2025-26","committee",journal,default)).Length==2 &&
@@ -324,7 +324,7 @@ sealed class Fixture : HttpMessageHandler
         string laterDocument=doc.Replace("<Name>1386</Name>","<Name>1386.PL</Name><HtmCreateDate>2025-02-01T09:00:00</HtmCreateDate>");
         string rows=url.Segments.Last() switch{
             "GetSponsors" or "GetCommittees" when DirectoryUnavailable=>throw new HttpRequestException("Offline"),
-            "GetSponsors"=>"<Member><Id>1</Id><FirstName>Peter</FirstName><LastName>Abbarno</LastName></Member><Member><Id>2</Id><FirstName>Liz</FirstName><LastName>Berry</LastName></Member>",
+            "GetSponsors"=>"<Member><Id>1</Id><FirstName>Peter</FirstName><LastName>Abbarno</LastName><Party>Republican</Party></Member><Member><Id>2</Id><FirstName>Liz</FirstName><LastName>Berry</LastName><Party>D</Party></Member>",
             "GetCommittees"=>"<Committee><Name>Finance</Name><LongName>House Finance</LongName></Committee>",
             "GetPrefiledLegislation" when PrefilingEnded=>"",
             "GetPrefiledLegislation"=>bill+bill.Replace("1386","1234"),

@@ -38,7 +38,7 @@ public class SponsorIndex(IEnumerable<Person> members, Dictionary<string,Person[
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     static readonly Regex TrailingInitial=new(@"^(.+?),\s*(\p{L})\.?$");
     static string Last(Person p)=>string.IsNullOrEmpty(p.LastName)?p.Name.Split(' ').Last():p.LastName;
-    private static string PartyCode(Person? person) => person?.Party?.Trim().ToUpperInvariant() switch {
+    internal static string PartyCode(Person? person) => person?.Party?.Trim().ToUpperInvariant() switch {
         "D" or "DEMOCRAT" or "DEMOCRATIC" => "D",
         "R" or "REPUBLICAN" => "R",
         "I" or "IND" or "INDEPENDENT" => "i",
