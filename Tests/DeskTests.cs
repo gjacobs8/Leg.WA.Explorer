@@ -118,6 +118,17 @@ public sealed class DeskTests : IDisposable
     }
 #if WINDOWS
     [Fact]
+    public void SponsorSuggestionsNarrowAndExpandFromTheEntireDirectory(){
+        string[] options=["Abbarno, Peter (R)","Berry, Liz (D)","De La Cruz, Ana (D)"];
+        Assert.Equal(new[]{options[1]},MainWindow.SponsorSuggestions(options,"err"));
+        Assert.Equal(new[]{options[2]},MainWindow.SponsorSuggestions(options,"ANA cruz"));
+        Assert.Equal(new[]{options[0],options[1],options[2]},MainWindow.SponsorSuggestions(options,"r"));
+        Assert.Empty(MainWindow.SponsorSuggestions(options,"missing"));
+        Assert.Equal(new[]{"ALL"}.Concat(options).ToArray(),MainWindow.SponsorSuggestions(options,""));
+        Assert.Equal(MainWindow.SponsorSuggestions(options,""),MainWindow.SponsorSuggestions(options,"ALL"));
+    }
+
+    [Fact]
     public void GridOrderSurvivesRestartWithHiddenAndNewColumns(){
         Exception? failure=null;
         var thread=new Thread(()=>{
