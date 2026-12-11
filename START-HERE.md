@@ -8,6 +8,10 @@
 4. Select **Full archive**, then **All sets** and **Search bills** for a combined review. The dashboard counts reflect the returned results. Click a count to filter and **All** to return. The top row scrolls horizontally. For a first baseline open **Alerts** and acknowledge the displayed updates. This does not mark the bills reviewed.
 5. Select a bill. **Action center** lets you assign it, choose a meeting, save an ICS reminder or reach official participation pages. Verify the meeting, bill version, committee and deadline before submitting. The links open the Legislature's sign-in portal or directory. No position, comment or testimony is sent automatically.
 
+To paste bill rows into Excel, select them in the results grid using Ctrl-click or Shift-click and press **Ctrl+C**. You can also right-click and choose **Copy rows for Excel**. Paste into the first destination cell. Columns follow their displayed order. Tabs and line breaks inside notes become spaces.
+
+In **Legislators & votes**, the bill number follows the active grid row. You can also type a number such as **5029** or **SB 5029** and press Enter or click **Verify selected bill** to open the official bill page.
+
 ## Daily review
 
 - **Due today**, **Hearings 48h**, **Written open** and **Executive** separate time-sensitive opportunities. The normal online sign-in cutoff is one hour before a public meeting. Written testimony generally closes 24 hours after it starts. Check the official listing for exceptions. Calendar reminders are two hours before the meeting and are static. Re-export after a reschedule.

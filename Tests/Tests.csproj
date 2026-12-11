@@ -12,6 +12,7 @@
     <PackageReference Include="xunit" Version="2.9.3"/>
     <PackageReference Include="xunit.runner.visualstudio" Version="3.1.5" PrivateAssets="all"/>
     <ProjectReference Include="../Review/Review.csproj"/>
+    <Compile Include="../Desktop/SpreadsheetRows.cs" Link="SpreadsheetRows.cs" Condition="'$(WindowsChecks)'!='true'"/>
     <Compile Include="../Desktop/BillRow.cs" Link="BillRow.cs" Condition="'$(WindowsChecks)'!='true'"/>
     <ProjectReference Include="../Desktop/Desktop.csproj" Condition="'$(WindowsChecks)'=='true'"/>
   </ItemGroup>
