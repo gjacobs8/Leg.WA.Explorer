@@ -54,6 +54,7 @@ public sealed record ListSettings(string ActiveSet,ListSet[] ListSets,string Pro
             ListSets=ListSets.Select(x=>x with{IgnoreList=next?.Ignore.GetValueOrDefault(x.Name)??[],WatchList=next?.Watch.GetValueOrDefault(x.Name)??[]}).ToArray()};
     }
     public string[] HiddenGridColumns { get; init; } = [];
+    public string[] GridColumnOrder { get; init; } = [];
     public int SchemaVersion { get; init; }
     public ListSet Find(string name)=>ListSets.FirstOrDefault(s=>s.Name.Equals(name,StringComparison.OrdinalIgnoreCase))
         ?? throw new ArgumentException($"Unknown list set '{name}'.");
@@ -113,17 +114,28 @@ public sealed record ListSettings(string ActiveSet,ListSet[] ListSets,string Pro
         }
         if(book.ListSets is not {Length:>0} || string.IsNullOrWhiteSpace(book.Model) || string.IsNullOrWhiteSpace(book.Prompt))
             throw new ArgumentException("Settings require a list set, prompt and model.");
-        if(book.SchemaVersion<10)
+        var normalized=book.ListSets.Select(s=>s.Normalize()).GroupBy(s=>s.Name,StringComparer.OrdinalIgnoreCase)
+            .Select(group=>{
+                var first=group.First();
+                if(group.Skip(1).Any(s=>s.Name!=first.Name || s.Prompt!=first.Prompt ||
+                    !first.SearchTerms.ToHashSet(StringComparer.OrdinalIgnoreCase).SetEquals(s.SearchTerms) ||
+                    !first.WatchList.ToHashSet().SetEquals(s.WatchList) || !first.IgnoreList.ToHashSet().SetEquals(s.IgnoreList)))
+                    throw new ArgumentException($"Conflicting definitions for list set '{first.Name}'.");
+                return first;
+            }).ToArray();
+        book=book with { ListSets=normalized };
+        if(book.SchemaVersion<11)
         {
             using var stream=typeof(ListSettings).Assembly.GetManifestResourceStream("WALeg.defaults.json")!;
             var defaults=JsonSerializer.Deserialize<ListSettings>(stream,Settings.Json)!;
             var builtins=defaults.ListSets.ToDictionary(s=>s.Name,StringComparer.OrdinalIgnoreCase);
             {
-                var starters=defaults.ListSets.Where(s=>s.Name=="School Legislation" || (book.SchemaVersion<9 && s.Name=="All Bills") || (book.SchemaVersion<8 && defaults.ListSets.Skip(9).Contains(s)) || (book.SchemaVersion<7 && s.Name is ("Law Offices" or "Constitutional Review")) ||
+                var starters=defaults.ListSets.Where(s=>(book.SchemaVersion<10 && s.Name=="School Legislation") || (book.SchemaVersion<9 && s.Name=="All Bills") || (book.SchemaVersion<8 && defaults.ListSets.Skip(9).Contains(s)) || (book.SchemaVersion<7 && s.Name is ("Law Offices" or "Constitutional Review")) ||
                     (book.SchemaVersion<2 && s.Name is ("Gender" or "Sheriff" or "Firearms / 2A")));
                 var missing=starters.Where(s=>!book.ListSets.Any(old=>old.Name.Equals(s.Name,StringComparison.OrdinalIgnoreCase)));
                 book=book with { ListSets=book.ListSets.Concat(missing).ToArray() };
             }
+            book=SchoolSetMigration.Apply(book,defaults);
             if(book.SchemaVersion<6)
             {
                 using var prior=typeof(ListSettings).Assembly.GetManifestResourceStream("WALeg.legacy-prompts.json")!;
@@ -139,10 +151,7 @@ public sealed record ListSettings(string ActiveSet,ListSet[] ListSets,string Pro
         if(book.SchemaVersion<5 && book.Model=="gpt-4.1-mini")
             book=book with {Model="gpt-6-luna"};
         if(book.Effects==null || book.Effects.Values.Any(e=>!Scoring.Effects.Contains(e)))throw new ArgumentException("Unknown effect in settings.");
-        var normalized=book.ListSets.Select(s=>s.Normalize()).ToArray();
-        if(normalized.Select(s=>s.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count()!=normalized.Length)
-            throw new ArgumentException("List set names must be unique.");
-        book=book with{ListSets=normalized,HiddenGridColumns=book.HiddenGridColumns??[],SchemaVersion=Math.Max(10,book.SchemaVersion)};
+        book=book with{HiddenGridColumns=book.HiddenGridColumns??[],GridColumnOrder=book.GridColumnOrder??[],SchemaVersion=Math.Max(11,book.SchemaVersion)};
         return book with{ActiveSet=book.Find(book.ActiveSet).Name};
     }
     public string Save(string path,string expected)

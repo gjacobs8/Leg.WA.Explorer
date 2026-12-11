@@ -8,7 +8,31 @@ public partial class MainWindow
 {
     private void ApplyGridColumns(ListSettings book)
     {
-        var columns = Results.Columns;
+        ApplyGridLayout(Results, book);
+    }
+
+    internal static string[] ColumnOrder(DataGrid grid) => grid.Columns.OrderBy(c => c.DisplayIndex)
+        .Select(c => c.Header.ToString()!).ToArray();
+
+    private void ResultsColumnReordered(object sender, DataGridColumnEventArgs e)
+    {
+        if (lists == null) return;
+        var order = ColumnOrder(Results);
+        if (!order.SequenceEqual(lists.GridColumnOrder) && !SaveLists(lists with { GridColumnOrder = order }, false))
+            ApplyGridColumns(lists);
+    }
+
+    internal static void ApplyGridLayout(DataGrid grid, ListSettings book)
+    {
+        var columns = grid.Columns;
+        var byName = columns.ToDictionary(c => c.Header.ToString()!);
+        var order = book.GridColumnOrder.Concat(columns.Select(c => c.Header.ToString()!))
+            .Where(byName.ContainsKey).Distinct().ToArray();
+        for (int index = 0; index < order.Length; index++)
+        {
+            var column = byName[order[index]];
+            if (column.DisplayIndex != index) column.DisplayIndex = index;
+        }
         var hidden = book.HiddenGridColumns.ToHashSet(StringComparer.Ordinal);
         // Keep the grid usable if an imported profile hides every available column.
         if (columns.All(c => hidden.Contains(c.Header.ToString()!))) hidden.Clear();

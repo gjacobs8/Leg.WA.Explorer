@@ -118,6 +118,37 @@ public sealed class DeskTests : IDisposable
     }
 #if WINDOWS
     [Fact]
+    public void GridOrderSurvivesRestartWithHiddenAndNewColumns(){
+        Exception? failure=null;
+        var thread=new Thread(()=>{
+            try{
+                System.Windows.Controls.DataGrid Grid(params string[] headers){
+                    var grid=new System.Windows.Controls.DataGrid();
+                    foreach(var h in headers)grid.Columns.Add(new System.Windows.Controls.DataGridTextColumn{Header=h});
+                    return grid;
+                }
+                var grid=Grid("Bill","Score","Sponsor");
+                grid.Columns[2].DisplayIndex=0;
+                var book=new ListSettings("Test",[new("Test",[],[],[])],"Prompt","Model"){
+                    SchemaVersion=11, HiddenGridColumns=["Score"], GridColumnOrder=MainWindow.ColumnOrder(grid)};
+                var file=Path.Combine(folder,"profile.json");
+                File.WriteAllText(file,"{}");
+                book.Save(file,"{}");
+                var saved=ListSettings.Parse(File.ReadAllText(file));
+                var reopened=Grid("Bill","Score","Sponsor","New");
+                MainWindow.ApplyGridLayout(reopened,saved with{GridColumnOrder=[..saved.GridColumnOrder,"Missing","Sponsor"]});
+                Assert.Equal(new[]{"Sponsor","Bill","Score","New"},MainWindow.ColumnOrder(reopened));
+                Assert.Equal(System.Windows.Visibility.Collapsed,reopened.Columns[1].Visibility);
+                MainWindow.ApplyGridLayout(reopened,saved with{GridColumnOrder=[]});
+                Assert.Equal(new[]{"Bill","Score","Sponsor","New"},MainWindow.ColumnOrder(reopened));
+            }catch(Exception ex){failure=ex;}
+        });
+        thread.SetApartmentState(ApartmentState.STA);thread.Start();
+        Assert.True(thread.Join(TimeSpan.FromSeconds(20)));
+        if(failure!=null)System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
+    }
+
+    [Fact]
     public void CopyReadsNestedAndEmptyGridCellsOutsideViewport(){
         Exception? failure=null;
         var thread=new Thread(()=>{
