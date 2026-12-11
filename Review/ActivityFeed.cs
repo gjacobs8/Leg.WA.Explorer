@@ -51,6 +51,37 @@ public sealed class ActivityFeed(LegislatureClient api)
     }
     static Person[] People(XDocument xml)=>Rows(xml).Select(x=>new Person(F(x,"Id"),(F(x,"FirstName")+" "+F(x,"LastName")).Trim(),F(x,"Agency"),F(x,"Party"),F(x,"District"),F(x,"Phone")+"  "+F(x,"Email"),F(x,"Type"),F(x,"LastName"))).GroupBy(x=>x.Id).Select(g=>g.First() with{OtherChamber=g.Select(p=>p.Chamber).FirstOrDefault(c=>c!=g.First().Chamber)??""}).ToArray();
     public async Task<Person[]> Directory(string period,CancellationToken ct)=>People(await api.SponsorGetSponsorsAsync(period,ct));
+    public async Task<string[]> FilterOptions(string period,string field,Journal journal,CancellationToken ct)
+    {
+        if(field is not ("sponsor" or "committee"))throw new ArgumentException("Unknown filter field.");
+        var scope=period+"/filter-options";
+        using var timeout=CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(TimeSpan.FromSeconds(8));
+        try
+        {
+            IEnumerable<string> names;
+            if(field=="sponsor")
+            {
+                var people=await Directory(period,timeout.Token);
+                names=people.Select(p=>p.Name);
+                if(people.Length>0)journal.Write(period+"/people",people.ToDictionary(p=>p.Id),true);
+            }
+            else
+            {
+                var committees=await api.GetCommitteesAsync(period,timeout.Token);
+                names=Rows(committees).SelectMany(c=>new[]{F(c,"Name"),F(c,"LongName")});
+            }
+            var options=names.Where(n=>n.Length>0).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase).ToArray();
+            if(options.Length>0){journal.Put(scope,field,options);return options;}
+        }
+        catch(Exception ex) when (!ct.IsCancellationRequested && ex is HttpRequestException or OperationCanceledException or System.Xml.XmlException) { }
+        ct.ThrowIfCancellationRequested();
+        if(journal.Read<string[]>(scope).TryGetValue(field,out var saved))return saved;
+        IEnumerable<string> local=field=="sponsor"
+            ? journal.Read<Person>(period+"/people").Values.Select(p=>p.Name)
+            : journal.Read<Hearing[]>(period+"/agenda").Values.SelectMany(items=>items.Select(h=>h.Committee));
+        return local.Where(n=>n.Length>0).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase).ToArray();
+    }
     public async Task<Person[]> Sponsors(Document d,CancellationToken ct)=>People(await api.LegislationGetSponsorsAsync(d.Biennium,d.BillId,ct));
     public async Task<Dictionary<string,Person[]>> Committees(string period,CancellationToken ct){
         var members=new System.Collections.Concurrent.ConcurrentDictionary<string,Person[]>();

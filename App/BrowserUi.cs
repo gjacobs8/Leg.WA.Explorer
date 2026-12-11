@@ -52,6 +52,11 @@ internal static class BrowserUi
             }
         });
         var journal=new Journal(reviewer.Texts.ArchiveRoot);
+        app.MapGet("/filter-options",async (string period,string field,CancellationToken token)=>{
+            if(!Settings.Biennia(DateOnly.FromDateTime(Settings.PacificNow)).Contains(period) || field is not ("sponsor" or "committee"))
+                return Results.BadRequest("Unknown biennium or filter.");
+            return Results.Ok(await reviewer.Feed.FilterOptions(period,field,journal,token));
+        });
         var metadata=new ConcurrentDictionary<string,(string Sponsors,string Committees)>();
         app.MapPost("/text",async (ScoreRequest req,CancellationToken token)=>{
             if(!docs.TryGetValue(req.DocumentKey,out var doc))return Results.BadRequest("Search again.");
@@ -101,7 +106,7 @@ internal static class BrowserUi
                         key = row.Document.Biennium+"|"+row.Document.Url+"|"+row.Document.Modified+"|"+row.Document.Revision;
                         docs[key]=row.Document;
                         var move=moves.GetValueOrDefault(Settings.BillNumber(row.Document.BillId));
-                        metadata[key]=(row.SponsorLine+" "+move?.Sponsor,move?.Status+" "+move?.History+" "+string.Join(" ",row.Hearings.Select(h=>h.Committee)));
+                        metadata[key]=(string.Join(" ",row.SponsorNames)+" "+row.SponsorLine+" "+move?.Sponsor,move?.Status+" "+move?.History+" "+string.Join(" ",row.Hearings.Select(h=>h.Committee)));
                         await Emit(new{u.Kind,u.Message,u.Result,key,url=Civic.BillUrl(row.Document),report=scores.GetValueOrDefault(ScoreStore.Key(row.Document))});
                         continue;
                     }

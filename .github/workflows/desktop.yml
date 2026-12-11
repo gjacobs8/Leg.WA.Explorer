@@ -6,6 +6,11 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      sign_desktop:
+        description: Sign the Windows executable with the release publisher identity
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -49,5 +54,55 @@ jobs:
         uses: actions/upload-artifact@v6
         with:
           name: WALeg-Desktop-win-x64
+          path: publish/desktop/
+          if-no-files-found: error
+
+  sign-desktop:
+    name: Sign release executable
+    needs: desktop
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.sign_desktop
+    runs-on: windows-latest
+    timeout-minutes: 15
+    environment: release
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: WALeg-Desktop-win-x64
+          path: publish/desktop
+
+      - name: Authenticate to Azure
+        uses: azure/login@v3
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Sign and timestamp WALeg.Desktop.exe
+        uses: azure/artifact-signing-action@v2
+        with:
+          endpoint: ${{ vars.SIGNING_ENDPOINT }}
+          signing-account-name: ${{ vars.SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ vars.SIGNING_PROFILE }}
+          files: ${{ github.workspace }}\publish\desktop\WALeg.Desktop.exe
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+
+      - name: Verify publisher signature and timestamp
+        shell: pwsh
+        run: |
+          $signature = Get-AuthenticodeSignature -LiteralPath publish/desktop/WALeg.Desktop.exe
+          if ($signature.Status -ne 'Valid' -or !$signature.TimeStamperCertificate) {
+            throw "Signature verification failed. $($signature.StatusMessage)"
+          }
+          Write-Host "Verified publisher $($signature.SignerCertificate.Subject)"
+
+      - name: Upload signed desktop app
+        uses: actions/upload-artifact@v6
+        with:
+          name: WALeg-Desktop-win-x64-signed
           path: publish/desktop/
           if-no-files-found: error

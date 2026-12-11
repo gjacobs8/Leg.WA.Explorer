@@ -11,7 +11,7 @@
             </WrapPanel>
         </Border>
         <StatusBar DockPanel.Dock="Bottom">
-            <TextBlock Name="Status" Text="Select a biennium and sync its bills to build your local archive." TextWrapping="Wrap"/>
+            <TextBlock Name="Status" Text="Select a biennium and sync its bills to build your local archive." TextWrapping="Wrap" Margin="2,0,0,0"/>
         </StatusBar>
         <Grid Margin="18">
             <Grid.RowDefinitions>
@@ -24,7 +24,6 @@
                 <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
                     <StackPanel Name="Cards" Orientation="Horizontal"/>
                 </ScrollViewer>
-                <TextBlock Name="Health" TextWrapping="Wrap" Foreground="#365951" Margin="4,4"/>
                 <WrapPanel>
                     <Button Name="SyncButton" Click="Sync">Sync bills</Button>
                     <Button ToolTip="Open the local folder containing bills and SQLite records." Click="OpenArchive">Open Bills folder</Button>
@@ -32,8 +31,8 @@
                     <TextBlock Name="ProfileName" VerticalAlignment="Center"/>
                 </WrapPanel>
                 <WrapPanel Name="SetActions" Margin="0,5,0,3">
-                    <TextBlock Text="List set" VerticalAlignment="Center" Margin="0,0,6,0"/>
-                    <ComboBox ToolTip="Choose a topic. All Bills includes bills without matching keywords." Name="Sets" Width="210" SelectionChanged="SetChanged" Margin="0,0,8,0" AutomationProperties.Name="List set"/>
+                    <TextBlock Text="List set" VerticalAlignment="Center" Margin="2,0,6,0"/>
+                    <ComboBox ToolTip="Choose a topic. All Bills includes bills without matching keywords." Name="Sets" Width="210" SelectionChanged="SetChanged" Margin="0,0,8,0" AutomationProperties.Name="List set" Height="28"/>
                     <CheckBox VerticalAlignment="Center" Name="EverySet" Content="All sets" ToolTip="Use the selected prompt for scoring. Watch and ignore edits target the selected set."/>
                     <Button ToolTip="Edit this set’s search terms, watch list, ignored bills and prompt." Click="EditSet">Edit lists…</Button>
                     <Button ToolTip="Create an independent topic and scoring prompt." Click="NewSet">New set…</Button>
@@ -74,15 +73,15 @@
                         <ComboBoxItem Content="Deleted only"/>
                     </ComboBox>
                     <TextBlock Text="  Sponsor " VerticalAlignment="Center"/>
-                    <TextBox ToolTip="Filter visible rows by sponsor using loaded records." Name="BySponsor" Width="115" Height="28"/>
+                    <ComboBox ToolTip="Select a sponsor for this biennium or type a partial name to filter displayed bills." Name="BySponsor" IsTextSearchEnabled="False" DropDownOpened="FilterOpened" Width="175" Height="28"/>
                     <TextBlock Text="  Committee " VerticalAlignment="Center"/>
-                    <TextBox ToolTip="Filter visible rows by committee or agenda text." Name="ByCommittee" Width="151" Height="28"/>
-                    <Button ToolTip="Apply these conditions only to the visible bills. Repeat to narrow again. Leave the fields blank to restore the list." Click="RefineClick" Margin="10,0,8,5">Search displayed bills</Button>
-                    <Button ToolTip="Restore the original rows and dashboard selection without a database search." Click="ClearAdvancedClick">Clear Advanced</Button>
+                    <ComboBox ToolTip="Select a committee for this biennium or type a partial name to filter displayed bills." Name="ByCommittee" IsTextSearchEnabled="False" DropDownOpened="FilterOpened" Width="175" Height="28"/>
+                    <Button ToolTip="Apply these conditions only to the visible bills. Repeat to narrow again. Leave the fields blank to restore the list." Click="RefineClick" Content="Search bills" Margin="10,0,8,5"/>
+                    <Button ToolTip="Restore the original rows and dashboard selection without a database search." Click="ClearAdvancedClick" Content="Clear"/>
                     <Button ToolTip="Clear filters and reset the search controls." Click="ClearFilters">Reset filters</Button>
                 </WrapPanel>
                 <WrapPanel>
-                    <Button ToolTip="Load the selected set. With advanced conditions, narrow only the displayed bills." Name="SearchButton" Click="SearchClick" Margin="0,0,8,5">Search bills</Button>
+                    <Button ToolTip="Load the selected set. With advanced conditions, narrow only the displayed bills." Name="SearchButton" Click="SearchClick">Search bills</Button>
                     <Button Name="ScoreAllButton" Click="ScoreAll" ToolTip="Score unreviewed bills in the current results with the displayed prompt">Score all bills</Button>
                     <Button ToolTip="Cancel the current operation." Name="StopButton" IsEnabled="False" Click="Stop">Stop</Button>
                     <CheckBox ToolTip="Limit matches to additions, deletions and entire new sections. Select All Bills for no keyword requirement." Name="AlteredOnly" VerticalAlignment="Center" Content="Changed text only"/>
@@ -90,7 +89,7 @@
                     <CheckBox ToolTip="Show ignored bills so you can inspect or restore them." Name="IncludeIgnored" Margin="8,0" VerticalAlignment="Center" Content="Include ignored bills"/>
                     <Button Click="ExportHtml" ToolTip="Choose all search results or only the visible dashboard rows">Export results…</Button>
                     <Button Name="ExportNotesButton" Click="ExportNotes" ToolTip="Only archived bills with shared or public notes, including ignored bills">Export notes only…</Button>
-                    <Button Click="ChooseGridColumns" ToolTip="Choose the visible result columns and the columns copied to Excel." Content="Set Columns…" HorizontalAlignment="Right" Margin="20,0,8,5"/>
+                    <Button Click="ChooseGridColumns" ToolTip="Choose the visible result columns and the columns copied to Excel." RenderTransformOrigin="4.769,0.654" Content="Columns…" HorizontalAlignment="Right" Margin="25,0,8,5"/>
                 </WrapPanel>
             </StackPanel>
             <DataGrid Grid.Row="1" Name="Results" ColumnReordered="ResultsColumnReordered" MouseDoubleClick="BillDoubleClick" LoadingRow="ResultRowLoaded" AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Extended" SelectionUnit="FullRow" ClipboardCopyMode="ExcludeHeader" CommandManager.PreviewExecuted="ResultsCopyCommand" ToolTip="Select bill rows with Ctrl or Shift. Press Ctrl+C to copy them for Excel." SelectionChanged="Selection" HeadersVisibility="Column">

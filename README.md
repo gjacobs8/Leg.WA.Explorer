@@ -137,3 +137,10 @@ dotnet run --project App -- ui
 Checks use a deterministic HTTP fixture for full-text matches, ignore-list enforcement, caching, hearing selection, a status-history overload, and the OpenAI request and response path. No API key is required for these checks.
 
 Run **Test-WALeg.cmd** on Windows with the .NET 10 SDK to build and run both suites. The Windows build includes a WPF DataGrid selection test running on an STA thread. Tests use synthetic data and temporary databases.
+
+### Signing the Windows desktop release
+
+1. Create an Azure Artifact Signing account, complete identity validation and create a Public Trust certificate profile.
+2. In GitHub repository settings, create the `release` environment and restrict deployment branches to `main`. In Microsoft Entra, configure a federated credential on the app registration for this repository and environment. The subject is `repo:gjacobs8/Leg.WA.Explorer:environment:release` and the audience is `api://AzureADTokenExchange`. Grant that identity the **Artifact Signing Certificate Profile Signer** role on the profile.
+3. In the GitHub environment, set the variables `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, `SIGNING_ENDPOINT` (the account's regional URL), `SIGNING_ACCOUNT` and `SIGNING_PROFILE`.
+4. Open **Actions → Windows desktop build → Run workflow**, choose **main**, and check **Sign the Windows executable**. Download **WALeg-Desktop-win-x64-signed** from the completed run. The job verifies the signature and timestamp before uploading the signed app. Pull requests and routine builds produce the existing unsigned test artifact.

@@ -34,7 +34,7 @@ article ins{color:#125334;background:#e5f7ed}article del{color:#8f281a;backgroun
 <details open><summary>Search displayed bills</summary>
 <div class="row"><label>Expression<input id="expression" placeholder="tax AND levy"></label>
 <label>Text<select id="part"><option>All text</option><option>Added and new sections</option><option>Deleted</option></select></label>
-<label>Sponsor<input id="sponsor"></label><label>Committee<input id="committee"></label>
+<label>Sponsor<input id="sponsor" list="sponsor-options"><datalist id="sponsor-options"></datalist></label><label>Committee<input id="committee" list="committee-options"><datalist id="committee-options"></datalist></label>
 <button id="refine">Search displayed bills</button><button id="restore">Clear advanced</button></div></details>
 <dialog id="notes" style="position:fixed;top:6%;max-width:min(680px,94vw);max-height:82vh;overflow:auto;border:1px solid #91aa9d;border-radius:10px">
 <button style="float:right" onclick="this.parentNode.close()">Close</button><h2 id="heading"></h2>
@@ -247,7 +247,22 @@ function periodView(next){
  }
  book.period=next;showSet();clearResults();
 }
-el('bien').onchange=()=>{profile();periodView(el('bien').value);updateSyncLabel();};
+const optionLoads=new Map();
+for(const field of ['committee','sponsor']){
+ el(field).addEventListener('focus',async ()=>{
+  const period=el('bien').value,key=period+'/'+field;
+  if(!period)return;
+  if(!optionLoads.has(key))optionLoads.set(key,fetch('/filter-options?'+new URLSearchParams({period,field})).then(r=>{
+    if(!r.ok)throw Error('Options unavailable');return r.json();
+  }));
+  try{
+   const options=await optionLoads.get(key);
+   if(el('bien').value===period)el(field+'-options').replaceChildren(...options.map(value=>new Option(value,value)));
+   if(!options.length)optionLoads.delete(key);
+  }catch{optionLoads.delete(key);}
+ });
+}
+el('bien').onchange=()=>{for(const field of ['committee','sponsor']){el(field).value='';el(field+'-options').replaceChildren();}profile();periodView(el('bien').value);updateSyncLabel();};
 el('sync').onclick=()=>run('sync-all');
 el('search').onclick=()=>run(mode);
 async function run(scope){
