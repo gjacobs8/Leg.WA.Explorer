@@ -15,7 +15,9 @@ public partial class MainWindow
     private string sponsorTerm="",committeeTerm="";
     private bool DirectoryActive=>sponsorTerm!="" || committeeTerm!="";
     private bool settingChoices;
-    private static void ResetDirectoryChoices(ComboBox box){
+    private string[] sponsorOptions=[];
+    private void ResetDirectoryChoices(ComboBox box){
+        if(box==BySponsor)sponsorOptions=[];
         box.ItemsSource=new[]{DirectoryFilter.All};
         box.SelectedIndex=0;
     }
@@ -41,12 +43,59 @@ public partial class MainWindow
     private bool DirectoryMatches(BillRow row)=>
         row.FilterSponsors.Contains(sponsorTerm,StringComparison.OrdinalIgnoreCase) &&
         row.FilterCommittees.Contains(committeeTerm,StringComparison.OrdinalIgnoreCase);
+    internal static string[] SponsorSuggestions(string[] options,string text)
+    {
+        var words=text.Split([' ', ','],StringSplitOptions.RemoveEmptyEntries);
+        if(words.Length==0 || text.Trim().Equals(DirectoryFilter.All,StringComparison.OrdinalIgnoreCase))
+            return [DirectoryFilter.All,..options];
+        return options.Where(label=>words.All(word=>label.Contains(word,StringComparison.OrdinalIgnoreCase))).ToArray();
+    }
+
+    private void SponsorTextChanged(object sender,TextChangedEventArgs e)
+    {
+        if(settingChoices || e.OriginalSource is not TextBox editor || !editor.IsKeyboardFocused)return;
+        var text=editor.Text;
+        // Let ComboBox finish updating its selection before changing its item source.
+        Dispatcher.BeginInvoke(new Action(()=>{
+            if(!editor.IsKeyboardFocused || editor.Text!=text || Equals(BySponsor.SelectedItem,text))return;
+            var start=editor.SelectionStart;
+            var length=editor.SelectionLength;
+            BySponsor.IsDropDownOpen=true;
+            ShowSponsorSuggestions(text,start,length);
+        }));
+    }
+
+    private void ShowSponsorSuggestions(string text,int start,int length)
+    {
+        settingChoices=true;
+        try{
+            var choices=SponsorSuggestions(sponsorOptions,text);
+            if(!BySponsor.Items.Cast<string>().SequenceEqual(choices))BySponsor.ItemsSource=choices;
+            BySponsor.Text=text;
+            if(BySponsor.Template.FindName("PART_EditableTextBox",BySponsor) is TextBox editor)
+                editor.Select(start,length);
+        }finally{settingChoices=false;}
+    }
+
     private readonly HashSet<(string Period,string Field)> loadingOptions=[];
     private async void FilterOpened(object sender,EventArgs e)
     {
         var box=(ComboBox)sender;
-        if(Biennium.SelectedItem is not string period || box.Items.Count>1)return;
-        if(box.Items.Count==0){var text=box.Text;box.ItemsSource=new[]{DirectoryFilter.All};box.Text=text;}
+        if(Biennium.SelectedItem is not string period)return;
+        bool sponsor=box==BySponsor;
+        if(sponsor && sponsorOptions.Length>0)
+        {
+            // Reopening after committing a sponsor should offer the whole roster.
+            var selected=box.Text;
+            if(selected==DirectoryFilter.All || Equals(box.SelectedItem,selected)){
+                settingChoices=true;
+                try{box.ItemsSource=new[]{DirectoryFilter.All}.Concat(sponsorOptions).ToArray();box.SelectedItem=selected;}
+                finally{settingChoices=false;}
+            }
+            return;
+        }
+        if(!sponsor && box.Items.Count>1)return;
+        if(!sponsor && box.Items.Count==0){var text=box.Text;box.ItemsSource=new[]{DirectoryFilter.All};box.Text=text;}
         string field=box==BySponsor?"sponsor":"committee";
         if(!loadingOptions.Add((period,field)))return;
         try
@@ -55,11 +104,17 @@ public partial class MainWindow
             if(Equals(Biennium.SelectedItem,period))
             {
                 var typed=box.Text;
-                settingChoices=true;
-                try{
-                    box.ItemsSource=new[]{DirectoryFilter.All}.Concat(options).ToArray();
-                    box.Text=typed;
-                }finally{settingChoices=false;}
+                if(sponsor){
+                    sponsorOptions=options;
+                    var editor=box.Template.FindName("PART_EditableTextBox",box) as TextBox;
+                    ShowSponsorSuggestions(typed,editor?.SelectionStart??typed.Length,editor?.SelectionLength??0);
+                }else{
+                    settingChoices=true;
+                    try{
+                        box.ItemsSource=new[]{DirectoryFilter.All}.Concat(options).ToArray();
+                        box.Text=typed;
+                    }finally{settingChoices=false;}
+                }
                 if(options.Length==0)Status.Text="No "+field+" options available. You can still type a filter.";
             }
         }

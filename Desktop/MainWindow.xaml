@@ -74,7 +74,7 @@
                         <ComboBoxItem Content="Deleted only"/>
                     </ComboBox>
                     <TextBlock Text="  Sponsor " VerticalAlignment="Center"/>
-                    <ComboBox ToolTip="Select a sponsor for this biennium or type a partial name to filter displayed bills." Name="BySponsor" Text="ALL" IsEditable="True" IsTextSearchEnabled="False" SelectionChanged="DirectorySelectionChanged" LostKeyboardFocus="DirectoryFocusLost" KeyUp="DirectoryKey" DropDownOpened="FilterOpened" Width="175" Height="28"/>
+                    <ComboBox ToolTip="Type a first or last name to narrow the sponsor list. Choose a match with the mouse or arrow keys and Enter." Name="BySponsor" TextBoxBase.TextChanged="SponsorTextChanged" StaysOpenOnEdit="True" Text="ALL" IsEditable="True" IsTextSearchEnabled="False" SelectionChanged="DirectorySelectionChanged" LostKeyboardFocus="DirectoryFocusLost" KeyUp="DirectoryKey" DropDownOpened="FilterOpened" Width="175" Height="28"/>
                     <TextBlock Text="  Committee " VerticalAlignment="Center"/>
                     <ComboBox ToolTip="Select a committee for this biennium or type a partial name to filter displayed bills." Name="ByCommittee" Text="ALL" IsEditable="True" IsTextSearchEnabled="False" SelectionChanged="DirectorySelectionChanged" LostKeyboardFocus="DirectoryFocusLost" KeyUp="DirectoryKey" DropDownOpened="FilterOpened" Width="175" Height="28"/>
                     <Button ToolTip="Apply these conditions only to the visible bills. Repeat to narrow again. Leave the fields blank to restore the list." Click="RefineClick" Content="Search bills" Margin="10,0,8,5"/>
