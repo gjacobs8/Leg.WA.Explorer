@@ -170,13 +170,14 @@ try
     Check(isolated.Notes.Count==0 && isolated.For().WatchList.Length==0 && isolated.For("Default").Blacklist.Length==0,"period isolation");
     Check(isolated.At("2025-26").For().Notes["1386"]=="Good"&&isolated.At("2025-26").For().WatchList.Contains("1386"),"period round trip");
     var journal=new Journal(tmp);
-    var directory=review.Feed;
+    using var directoryFixture=new Fixture();
+    using var directoryHttp=new HttpClient(directoryFixture);
+    var directory=new ActivityFeed(new LegislatureClient(directoryHttp));
     Check((await directory.FilterOptions("2025-26","sponsor",journal,default)).SequenceEqual(new[]{"Liz Berry","Peter Abbarno"}),"complete sponsor choices sorted by name");
     Check((await directory.FilterOptions("2025-26","committee",journal,default)).SequenceEqual(new[]{"Finance","House Finance"}),"committee choices include hearing names");
-    fake.DirectoryUnavailable=true;
+    directoryFixture.DirectoryUnavailable=true;
     Check((await directory.FilterOptions("2025-26","committee",journal,default)).Length==2 &&
         (await directory.FilterOptions("2023-24","committee",journal,default)).Length==0,"offline choices stay in their biennium");
-    fake.DirectoryUnavailable=false;
     journal.Put("a","1386",new Assignment(Private:"secret",Public:"share"));
     Check(new Journal(tmp).Read<Assignment>("a")["1386"].Private=="secret"&&journal.Read<Assignment>("b").Count==0,"SQLite isolation and persistence");
     var roll=System.Xml.Linq.XDocument.Parse("<R><RollCall><BillId>HB 1386</BillId><Votes><Vote><MemberId>7</MemberId><VOte>Yea</VOte></Vote></Votes></RollCall></R>");
