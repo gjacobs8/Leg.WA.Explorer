@@ -55,7 +55,8 @@ internal static class BrowserUi
         app.MapGet("/filter-options",async (string period,string field,CancellationToken token)=>{
             if(!Settings.Biennia(DateOnly.FromDateTime(Settings.PacificNow)).Contains(period) || field is not ("sponsor" or "committee"))
                 return Results.BadRequest("Unknown biennium or filter.");
-            return Results.Ok(await reviewer.Feed.FilterOptions(period,field,journal,token));
+            var options=await reviewer.Feed.FilterOptions(period,field,journal,token);
+            return Results.Ok(options.Select(label=>new {label,term=DirectoryFilter.Term(label,field=="sponsor")}));
         });
         var metadata=new ConcurrentDictionary<string,(string Sponsors,string Committees)>();
         app.MapPost("/text",async (ScoreRequest req,CancellationToken token)=>{
@@ -107,7 +108,7 @@ internal static class BrowserUi
                         docs[key]=row.Document;
                         var move=moves.GetValueOrDefault(Settings.BillNumber(row.Document.BillId));
                         metadata[key]=(string.Join(" ",row.SponsorNames)+" "+row.SponsorLine+" "+move?.Sponsor,move?.Status+" "+move?.History+" "+string.Join(" ",row.Hearings.Select(h=>h.Committee)));
-                        await Emit(new{u.Kind,u.Message,u.Result,key,url=Civic.BillUrl(row.Document),report=scores.GetValueOrDefault(ScoreStore.Key(row.Document))});
+                        await Emit(new{u.Kind,u.Message,u.Result,key,sponsors=metadata[key].Sponsors,committees=metadata[key].Committees,url=Civic.BillUrl(row.Document),report=scores.GetValueOrDefault(ScoreStore.Key(row.Document))});
                         continue;
                     }
                     await Emit(new {u.Kind,u.Message,u.Result,key});
