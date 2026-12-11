@@ -1,47 +1,196 @@
 <Window Icon="WALeg.ico" x:Class="WALeg.Desktop.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="WALeg • Bill review" Width="1390" Height="930" MinWidth="780" MinHeight="600" FontFamily="Segoe UI" FontSize="14" Background="#F3F5F1">
-<DockPanel>
-<Border DockPanel.Dock="Top" Background="#174A40" Padding="15,8"><WrapPanel><TextBlock Margin="0,3,20,0" Foreground="White" FontSize="21" Text="WALeg   /   Legislative desk"/>
-<Button ToolTip="Update status, committee agendas and proposed amendments." Click="RefreshFeed">Refresh activity</Button><Button ToolTip="Browse legislators, committee assignments and roll calls alongside your results." Click="People">Legislators &amp; votes</Button><Button ToolTip="Choose background alerts, district, session dates and cutoffs." Click="Monitor">Alerts &amp; calendar</Button><Button ToolTip="Share public assignments or transfer a search set without private notes." Click="Exchange">Team &amp; sets</Button><Button ToolTip="Check official legislative deadlines." Click="OpenCutoffs">Official cutoffs</Button></WrapPanel></Border>
-<StatusBar DockPanel.Dock="Bottom"><TextBlock Name="Status" Text="Select a biennium and sync its bills to build your local archive." TextWrapping="Wrap"/></StatusBar>
-<Grid Margin="18"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="6"/><RowDefinition Height="0.85*"/></Grid.RowDefinitions>
-<StackPanel>
-<ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled"><StackPanel Name="Cards" Orientation="Horizontal"/></ScrollViewer>
-<TextBlock Name="Health" TextWrapping="Wrap" Foreground="#365951" Margin="4,4"/>
-<WrapPanel>
-<Button Name="SyncButton" Click="Sync">Sync bills</Button><Button ToolTip="Open the local folder containing bills and SQLite records." Click="OpenArchive">Open Bills folder</Button>
-<Button Name="ProfileButton" Click="LoadProfile">Select settings…</Button><TextBlock Name="ProfileName" VerticalAlignment="Center"/>
-</WrapPanel>
-<WrapPanel Name="SetActions" Margin="0,5,0,3">
-<TextBlock Text="List set" VerticalAlignment="Center" Margin="0,0,6,0"/><ComboBox ToolTip="Choose a topic. All Bills includes bills without matching keywords." Name="Sets" Width="210" SelectionChanged="SetChanged" Margin="0,0,8,0" AutomationProperties.Name="List set"/>
-<CheckBox VerticalAlignment="Center" Name="EverySet" Content="All sets" ToolTip="Use the selected prompt for scoring. Watch and ignore edits target the selected set."/><Button ToolTip="Edit this set’s search terms, watch list, ignored bills and prompt." Click="EditSet">Edit lists…</Button><Button ToolTip="Create an independent topic and scoring prompt." Click="NewSet">New set…</Button><Button ToolTip="Remove the current search set from this profile." Click="DeleteSet">Delete set</Button>
-</WrapPanel>
-<WrapPanel Margin="0,6">
-<StackPanel Margin="0,0,12,0"><TextBlock Text="Search scope"/><ComboBox ToolTip="Choose local bills, online documents, public hearings or executive sessions." Name="Scope" Width="165" SelectedIndex="0" SelectionChanged="ScopeChanged"><ComboBoxItem Content="Full archive (local)"/><ComboBoxItem Content="Public hearings"/><ComboBoxItem Content="All bills (online)"/></ComboBox></StackPanel>
-<StackPanel Margin="0,0,12,0"><TextBlock Text="Bill number (optional)"/><TextBox ToolTip="Limit the next search to one four-digit bill number." Name="Bill" Width="135"/></StackPanel>
-<StackPanel Name="BienPanel" Margin="0,0,12,0"><TextBlock Text="Biennium"/><ComboBox ToolTip="Choose the two-year legislative period." Name="Biennium" SelectionChanged="ScopeChanged" Width="110" AutomationProperties.Name="Biennium"/></StackPanel>
-<StackPanel Name="DatePanel" Visibility="Collapsed" Margin="0,0,12,0"><TextBlock Text="Hearings from (Pacific)"/><DatePicker ToolTip="First meeting date in Pacific time." Name="FromDate"/></StackPanel>
-<StackPanel Name="DaysPanel" Visibility="Collapsed"><TextBlock Text="Days"/><TextBox ToolTip="Number of calendar days to search, from 1 to 90." Name="Days" Width="45" Text="14"/></StackPanel>
-</WrapPanel>
-<WrapPanel Margin="0,2"><TextBlock VerticalAlignment="Center" Text="Search displayed bills "/><TextBox Name="Expr" KeyDown="ExpressionKey" Width="255" ToolTip='Use AND, OR, NOT, regulat*, "quoted phrases", RCW citations or parent NEAR/10 consent. Refines only the rows currently displayed. Press Enter to apply.'/>
-<ComboBox ToolTip="Search the full bill or only inserted or struck language." Name="Part" SelectedIndex="0" Width="115"><ComboBoxItem Content="All text"/><ComboBoxItem Content="Added only"/><ComboBoxItem Content="Deleted only"/></ComboBox>
-<TextBlock Text="  Sponsor " VerticalAlignment="Center"/><ComboBox ToolTip="Select a sponsor for this biennium or type a partial name to filter displayed bills." Name="BySponsor" IsEditable="True" IsTextSearchEnabled="False" DropDownOpened="FilterOpened" Width="175"/><TextBlock Text="  Committee " VerticalAlignment="Center"/><ComboBox ToolTip="Select a committee for this biennium or type a partial name to filter displayed bills." Name="ByCommittee" IsEditable="True" IsTextSearchEnabled="False" DropDownOpened="FilterOpened" Width="175"/>
-<Button ToolTip="Apply these conditions only to the visible bills. Repeat to narrow again. Leave the fields blank to restore the list." Click="RefineClick">Search displayed bills</Button><Button ToolTip="Restore the original rows and dashboard selection without a database search." Click="ClearAdvancedClick">Clear Advanced</Button><Button ToolTip="Clear filters and reset the search controls." Click="ClearFilters">Reset filters</Button></WrapPanel>
-<WrapPanel><Button ToolTip="Load the selected set. With advanced conditions, narrow only the displayed bills." Name="SearchButton" Click="SearchClick">Search bills</Button><Button Name="ScoreAllButton" Click="ScoreAll" ToolTip="Score unreviewed bills in the current results with the displayed prompt">Score all bills</Button><Button ToolTip="Cancel the current operation." Name="StopButton" IsEnabled="False" Click="Stop">Stop</Button><CheckBox ToolTip="Limit matches to additions, deletions and entire new sections. Select All Bills for no keyword requirement." Name="AlteredOnly" VerticalAlignment="Center" Content="Changed text only"/><CheckBox ToolTip="Restrict the next search to this set’s watch list." Name="WatchOnly" VerticalAlignment="Center" Margin="10,0" Content="Watched bills only"/><CheckBox ToolTip="Show ignored bills so you can inspect or restore them." Name="IncludeIgnored" Margin="8,0" VerticalAlignment="Center" Content="Include ignored bills"/><Button Click="ChooseGridColumns" ToolTip="Choose the visible result columns and the columns copied to Excel.">Columns…</Button><Button Click="ExportHtml" ToolTip="Choose all search results or only the visible dashboard rows">Export results…</Button><Button Name="ExportNotesButton" Click="ExportNotes" ToolTip="Only archived bills with shared or public notes, including ignored bills">Export notes only…</Button></WrapPanel>
-</StackPanel>
-<DataGrid Grid.Row="1" Name="Results" ColumnReordered="ResultsColumnReordered" MouseDoubleClick="BillDoubleClick" LoadingRow="ResultRowLoaded" AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Extended" SelectionUnit="FullRow" ClipboardCopyMode="ExcludeHeader" CommandManager.PreviewExecuted="ResultsCopyCommand" ToolTip="Select bill rows with Ctrl or Shift. Press Ctrl+C to copy them for Excel." SelectionChanged="Selection" HeadersVisibility="Column">
-<DataGrid.Columns><DataGridTextColumn Header="Note" Binding="{Binding Note}" Width="125"/><DataGridTextColumn Header="Attention" Binding="{Binding Score}" SortMemberPath="Score" Width="88"/><DataGridTextColumn Header="Effect" Binding="{Binding Effect}" Width="92"/><DataGridTextColumn Header="Source" Binding="{Binding EffectSource}" Width="110"/><DataGridTextColumn Header="Bill" Binding="{Binding Document.BillId}" Width="85"/><DataGridTextColumn Header="R/D" Binding="{Binding Party}" Width="58"/><DataGridTextColumn Header="Title" Binding="{Binding Title}" Width="*" MinWidth="205"/><DataGridTextColumn Header="Urgency" Binding="{Binding Urgency}" Width="75"/><DataGridTextColumn Header="Confidence" Binding="{Binding Confidence}" Width="93"/><DataGridTextColumn Header="Status" Binding="{Binding Move.Status}" Width="128"/><DataGridTextColumn Header="Next deadline • PT" Binding="{Binding Next}" Width="155"/><DataGridTextColumn Header="Update" Binding="{Binding Change}" Width="115"/><DataGridTextColumn Header="Position" Binding="{Binding TaskInfo.Position}" Width="94"/><DataGridTextColumn Header="Priority" Binding="{Binding TaskInfo.Priority}" Width="86"/><DataGridTextColumn Header="Reviewer" Binding="{Binding TaskInfo.Reviewer}" Width="102"/><DataGridTextColumn Header="Review" Binding="{Binding TaskInfo.Stage}" Width="100"/><DataGridTextColumn Header="Matching sets" Binding="{Binding Matches}" Width="190"/><DataGridTextColumn Header="Sponsor" Binding="{Binding SponsorSummary}" Width="228"/><DataGridTextColumn Header="Version" Binding="{Binding Document.VersionLabel}" Width="225"/></DataGrid.Columns></DataGrid>
-<GridSplitter Grid.Row="2" HorizontalAlignment="Stretch" Height="5"/>
-<TabControl Grid.Row="3" Name="Tabs"><TabItem Header="Bill details"><DockPanel Margin="8"><WrapPanel DockPanel.Dock="Top"><CheckBox ToolTip="Switch between the matching excerpts and official markup." Name="FullText" IsEnabled="False" Click="ToggleText" VerticalAlignment="Center" Margin="0,0,14,0" Content="Read full text"/><Button ToolTip="Copy the original bill text to the clipboard." Name="CopyButton" IsEnabled="False" Click="CopyBill">Copy bill to clipboard</Button><Button ToolTip="Open the official bill text. Double-click a grid row for its summary." Click="Official">Official bill HTML</Button></WrapPanel><Grid><WebBrowser Name="BillView" Visibility="Collapsed"/><TextBox Name="Details" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"/></Grid></DockPanel></TabItem>
-<TabItem Header="Action center"><DockPanel><WrapPanel DockPanel.Dock="Top"><Button ToolTip="Set a position, assignment, due date and public or private notes." Click="EditTask">Review &amp; assign</Button><Button ToolTip="Record this exact version as reviewed." Click="MarkReviewed">Mark reviewed</Button><Button ToolTip="Open the official participation or information page in your browser." Click="ActionLink" Tag="bill">Official bill &amp; comments</Button><Button ToolTip="Open the official participation or information page in your browser." Click="ActionLink" Tag="position">Register position</Button><Button ToolTip="Open the official participation or information page in your browser." Click="ActionLink" Tag="written">Written testimony</Button><Button ToolTip="Open the official participation or information page in your browser." Click="ActionLink" Tag="testify">Testify</Button><Button ToolTip="Open the official participation or information page in your browser." Click="ActionLink" Tag="members">Contact legislators</Button><Button ToolTip="Open the official participation or information page in your browser." Click="ActionLink" Tag="agenda">Committee documents</Button><Button ToolTip="Open the official participation or information page in your browser." Click="ActionLink" Tag="tv">TVW</Button><Button ToolTip="Save the chosen meeting and a two-hour reminder." Click="Calendar">Add to calendar</Button></WrapPanel>
-<ComboBox ToolTip="Select the committee meeting for deadlines and participation." DockPanel.Dock="Top" Name="Meetings" DisplayMemberPath="Summary"/><TextBox Name="ActionDetails" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"/></DockPanel></TabItem>
-<TabItem Header="Legislative history"><DockPanel><WrapPanel DockPanel.Dock="Top"><Button ToolTip="Fetch chronological actions, sponsors and votes on this version." Click="History">Load history, sponsors &amp; votes</Button><Button ToolTip="Open the selected amendment from the Legislature." Click="ViewProposal">Open amendment</Button><Button ToolTip="Compare this version with the previous archived version." Click="Compare">Compare versions</Button></WrapPanel><ComboBox ToolTip="Choose a published amendment for this bill." Name="Proposed" DockPanel.Dock="Top" DisplayMemberPath="Name"/><TextBox Name="Timeline" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"/></DockPanel></TabItem>
-<TabItem Header="Attention score"><DockPanel Margin="8"><WrapPanel Name="PromptActions" DockPanel.Dock="Top" Margin="0,0,0,4">
-<TextBlock Text="Scoring prompt" VerticalAlignment="Center" Margin="0,0,6,0"/>
-<ComboBox ToolTip="Use the search set prompt or a saved custom prompt." Name="Preset" Width="200" VerticalAlignment="Center" SelectionChanged="ChoosePrompt" AutomationProperties.Name="Saved scoring prompts"/>
-<Button ToolTip="Start an editable scoring prompt." Click="NewPrompt" Margin="8,0,8,0">New prompt</Button>
-<TextBox Name="PromptName" Width="165" VerticalAlignment="Center" AutomationProperties.Name="Prompt name" ToolTip="Name for the saved prompt"/>
-<Button ToolTip="Save this prompt for later scoring." Click="SavePrompt" Margin="8,0,0,0">Save prompt</Button>
-</WrapPanel><TextBox ToolTip="The active set, prompt, model and bill version determine which score is shown." Name="Prompt" TextChanged="PromptChanged" AutomationProperties.Name="Prompt text" DockPanel.Dock="Top" TextWrapping="Wrap" MaxHeight="80" VerticalScrollBarVisibility="Auto" AcceptsReturn="True"/><WrapPanel DockPanel.Dock="Top" Margin="0,6"><Button Name="ScoreButton" Click="Score">Send selected version to OpenAI</Button><Button ToolTip="Save the selected assessment as JSON." Click="SaveScore">Save assessment…</Button></WrapPanel><TextBox Name="AssessmentText" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"/></DockPanel></TabItem>
-<TabItem Header="Analysis"><ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel Name="Findings"/></ScrollViewer></TabItem>
-<TabItem Header="Alerts"><DockPanel><Button ToolTip="Mark visible updates as seen without marking them reviewed." DockPanel.Dock="Top" Click="Acknowledge">Acknowledge displayed updates</Button><TextBox Name="Inbox" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"/></DockPanel></TabItem><TabItem Header="Activity"><TextBox Name="Log" Margin="8" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"/></TabItem></TabControl>
-</Grid></DockPanel></Window>
+    <DockPanel>
+        <Border DockPanel.Dock="Top" Background="#174A40" Padding="15,8">
+            <WrapPanel>
+                <TextBlock Margin="0,3,20,0" Foreground="White" FontSize="21" Text="WALeg   /   Legislative desk"/>
+                <Button ToolTip="Update status, committee agendas and proposed amendments." Click="RefreshFeed">Refresh activity</Button>
+                <Button ToolTip="Browse legislators, committee assignments and roll calls alongside your results." Click="People">Legislators &amp; votes</Button>
+                <Button ToolTip="Choose background alerts, district, session dates and cutoffs." Click="Monitor">Alerts &amp; calendar</Button>
+                <Button ToolTip="Share public assignments or transfer a search set without private notes." Click="Exchange">Team &amp; sets</Button>
+                <Button ToolTip="Check official legislative deadlines." Click="OpenCutoffs">Official cutoffs</Button>
+            </WrapPanel>
+        </Border>
+        <StatusBar DockPanel.Dock="Bottom">
+            <TextBlock Name="Status" Text="Select a biennium and sync its bills to build your local archive." TextWrapping="Wrap" Margin="2,0,0,0"/>
+        </StatusBar>
+        <Grid Margin="18">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+                <RowDefinition Height="6"/>
+                <RowDefinition Height="0.85*"/>
+            </Grid.RowDefinitions>
+            <StackPanel>
+                <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+                    <StackPanel Name="Cards" Orientation="Horizontal"/>
+                </ScrollViewer>
+                <WrapPanel>
+                    <Button Name="SyncButton" Click="Sync">Sync bills</Button>
+                    <Button ToolTip="Open the local folder containing bills and SQLite records." Click="OpenArchive">Open Bills folder</Button>
+                    <Button Name="ProfileButton" Click="LoadProfile">Select settings…</Button>
+                    <TextBlock Name="ProfileName" VerticalAlignment="Center"/>
+                </WrapPanel>
+                <WrapPanel Name="SetActions" Margin="0,5,0,3">
+                    <TextBlock Text="List set" VerticalAlignment="Center" Margin="2,0,6,0"/>
+                    <ComboBox ToolTip="Choose a topic. All Bills includes bills without matching keywords." Name="Sets" Width="210" SelectionChanged="SetChanged" Margin="0,0,8,0" AutomationProperties.Name="List set" Height="28"/>
+                    <CheckBox VerticalAlignment="Center" Name="EverySet" Content="All sets" ToolTip="Use the selected prompt for scoring. Watch and ignore edits target the selected set."/>
+                    <Button ToolTip="Edit this set’s search terms, watch list, ignored bills and prompt." Click="EditSet">Edit lists…</Button>
+                    <Button ToolTip="Create an independent topic and scoring prompt." Click="NewSet">New set…</Button>
+                    <Button ToolTip="Remove the current search set from this profile." Click="DeleteSet">Delete set</Button>
+                </WrapPanel>
+                <WrapPanel Margin="0,6">
+                    <StackPanel Margin="0,0,12,0">
+                        <TextBlock Text="Search scope" Margin="2,0,0,0"/>
+                        <ComboBox ToolTip="Choose local bills, online documents, public hearings or executive sessions." Name="Scope" Width="165" SelectedIndex="0" SelectionChanged="ScopeChanged">
+                            <ComboBoxItem Content="Full archive (local)"/>
+                            <ComboBoxItem Content="Public hearings"/>
+                            <ComboBoxItem Content="All bills (online)"/>
+                        </ComboBox>
+                    </StackPanel>
+                    <StackPanel Margin="0,0,12,0">
+                        <TextBlock Text="Bill number (optional)"/>
+                        <TextBox ToolTip="Limit the next search to one four-digit bill number." Name="Bill" Width="135"/>
+                    </StackPanel>
+                    <StackPanel Name="BienPanel" Margin="0,0,12,0">
+                        <TextBlock Text="Biennium"/>
+                        <ComboBox ToolTip="Choose the two-year legislative period." Name="Biennium" SelectionChanged="ScopeChanged" Width="110" AutomationProperties.Name="Biennium"/>
+                    </StackPanel>
+                    <StackPanel Name="DatePanel" Visibility="Collapsed" Margin="0,0,12,0">
+                        <TextBlock Text="Hearings from (Pacific)"/>
+                        <DatePicker ToolTip="First meeting date in Pacific time." Name="FromDate"/>
+                    </StackPanel>
+                    <StackPanel Name="DaysPanel" Visibility="Collapsed">
+                        <TextBlock Text="Days"/>
+                        <TextBox ToolTip="Number of calendar days to search, from 1 to 90." Name="Days" Width="45" Text="14"/>
+                    </StackPanel>
+                </WrapPanel>
+                <WrapPanel Margin="0,2">
+                    <TextBlock VerticalAlignment="Center" Text="Search displayed bills " Margin="2,0,0,0"/>
+                    <TextBox Name="Expr" KeyDown="ExpressionKey" Width="255" ToolTip='Use AND, OR, NOT, regulat*, "quoted phrases", RCW citations or parent NEAR/10 consent. Refines only the rows currently displayed. Press Enter to apply.' Height="28"/>
+                    <ComboBox ToolTip="Search the full bill or only inserted or struck language." Name="Part" SelectedIndex="0" Width="115" Height="28">
+                        <ComboBoxItem Content="All text"/>
+                        <ComboBoxItem Content="Added only"/>
+                        <ComboBoxItem Content="Deleted only"/>
+                    </ComboBox>
+                    <TextBlock Text="  Sponsor " VerticalAlignment="Center"/>
+                    <ComboBox ToolTip="Select a sponsor for this biennium or type a partial name to filter displayed bills." Name="BySponsor" IsTextSearchEnabled="False" DropDownOpened="FilterOpened" Width="175" Height="28"/>
+                    <TextBlock Text="  Committee " VerticalAlignment="Center"/>
+                    <ComboBox ToolTip="Select a committee for this biennium or type a partial name to filter displayed bills." Name="ByCommittee" IsTextSearchEnabled="False" DropDownOpened="FilterOpened" Width="175" Height="28"/>
+                    <Button ToolTip="Apply these conditions only to the visible bills. Repeat to narrow again. Leave the fields blank to restore the list." Click="RefineClick" Content="Search bills" Margin="10,0,8,5"/>
+                    <Button ToolTip="Restore the original rows and dashboard selection without a database search." Click="ClearAdvancedClick" Content="Clear"/>
+                    <Button ToolTip="Clear filters and reset the search controls." Click="ClearFilters">Reset filters</Button>
+                </WrapPanel>
+                <WrapPanel>
+                    <Button ToolTip="Load the selected set. With advanced conditions, narrow only the displayed bills." Name="SearchButton" Click="SearchClick">Search bills</Button>
+                    <Button Name="ScoreAllButton" Click="ScoreAll" ToolTip="Score unreviewed bills in the current results with the displayed prompt">Score all bills</Button>
+                    <Button ToolTip="Cancel the current operation." Name="StopButton" IsEnabled="False" Click="Stop">Stop</Button>
+                    <CheckBox ToolTip="Limit matches to additions, deletions and entire new sections. Select All Bills for no keyword requirement." Name="AlteredOnly" VerticalAlignment="Center" Content="Changed text only"/>
+                    <CheckBox ToolTip="Restrict the next search to this set’s watch list." Name="WatchOnly" VerticalAlignment="Center" Margin="10,0" Content="Watched bills only"/>
+                    <CheckBox ToolTip="Show ignored bills so you can inspect or restore them." Name="IncludeIgnored" Margin="8,0" VerticalAlignment="Center" Content="Include ignored bills"/>
+                    <Button Click="ExportHtml" ToolTip="Choose all search results or only the visible dashboard rows">Export results…</Button>
+                    <Button Name="ExportNotesButton" Click="ExportNotes" ToolTip="Only archived bills with shared or public notes, including ignored bills">Export notes only…</Button>
+                    <Button Click="ChooseGridColumns" ToolTip="Choose the visible result columns and the columns copied to Excel." RenderTransformOrigin="4.769,0.654" Content="Columns…" HorizontalAlignment="Right" Margin="25,0,8,5"/>
+                </WrapPanel>
+            </StackPanel>
+            <DataGrid Grid.Row="1" Name="Results" ColumnReordered="ResultsColumnReordered" MouseDoubleClick="BillDoubleClick" LoadingRow="ResultRowLoaded" AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Extended" SelectionUnit="FullRow" ClipboardCopyMode="ExcludeHeader" CommandManager.PreviewExecuted="ResultsCopyCommand" ToolTip="Select bill rows with Ctrl or Shift. Press Ctrl+C to copy them for Excel." SelectionChanged="Selection" HeadersVisibility="Column">
+                <DataGrid.Columns>
+                    <DataGridTextColumn Header="Note" Binding="{Binding Note}" Width="125"/>
+                    <DataGridTextColumn Header="Attention" Binding="{Binding Score}" SortMemberPath="Score" Width="88"/>
+                    <DataGridTextColumn Header="Effect" Binding="{Binding Effect}" Width="92"/>
+                    <DataGridTextColumn Header="Source" Binding="{Binding EffectSource}" Width="110"/>
+                    <DataGridTextColumn Header="Bill" Binding="{Binding Document.BillId}" Width="85"/>
+                    <DataGridTextColumn Header="R/D" Binding="{Binding Party}" Width="58"/>
+                    <DataGridTextColumn Header="Title" Binding="{Binding Title}" Width="*" MinWidth="205"/>
+                    <DataGridTextColumn Header="Urgency" Binding="{Binding Urgency}" Width="75"/>
+                    <DataGridTextColumn Header="Confidence" Binding="{Binding Confidence}" Width="93"/>
+                    <DataGridTextColumn Header="Status" Binding="{Binding Move.Status}" Width="128"/>
+                    <DataGridTextColumn Header="Next deadline • PT" Binding="{Binding Next}" Width="155"/>
+                    <DataGridTextColumn Header="Update" Binding="{Binding Change}" Width="115"/>
+                    <DataGridTextColumn Header="Position" Binding="{Binding TaskInfo.Position}" Width="94"/>
+                    <DataGridTextColumn Header="Priority" Binding="{Binding TaskInfo.Priority}" Width="86"/>
+                    <DataGridTextColumn Header="Reviewer" Binding="{Binding TaskInfo.Reviewer}" Width="102"/>
+                    <DataGridTextColumn Header="Review" Binding="{Binding TaskInfo.Stage}" Width="100"/>
+                    <DataGridTextColumn Header="Matching sets" Binding="{Binding Matches}" Width="190"/>
+                    <DataGridTextColumn Header="Sponsor" Binding="{Binding SponsorSummary}" Width="228"/>
+                    <DataGridTextColumn Header="Version" Binding="{Binding Document.VersionLabel}" Width="225"/>
+                </DataGrid.Columns>
+            </DataGrid>
+            <GridSplitter Grid.Row="2" HorizontalAlignment="Stretch" Height="5"/>
+            <TabControl Grid.Row="3" Name="Tabs">
+                <TabItem Header="Bill details">
+                    <DockPanel Margin="8">
+                        <WrapPanel DockPanel.Dock="Top">
+                            <CheckBox ToolTip="Switch between the matching excerpts and official markup." Name="FullText" IsEnabled="False" Click="ToggleText" VerticalAlignment="Center" Margin="0,0,14,0" Content="Read full text"/>
+                            <Button ToolTip="Copy the original bill text to the clipboard." Name="CopyButton" IsEnabled="False" Click="CopyBill">Copy bill to clipboard</Button>
+                            <Button ToolTip="Open the official bill text. Double-click a grid row for its summary." Click="Official">Official bill HTML</Button>
+                        </WrapPanel>
+                        <Grid>
+                            <WebBrowser Name="BillView" Visibility="Collapsed"/>
+                            <TextBox Name="Details" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"/>
+                        </Grid>
+                    </DockPanel>
+                </TabItem>
+                <TabItem Header="Action center">
+                    <DockPanel>
+                        <WrapPanel DockPanel.Dock="Top">
+                            <Button ToolTip="Set a position, assignment, due date and public or private notes." Click="EditTask">Review &amp; assign</Button>
+                            <Button ToolTip="Record this exact version as reviewed." Click="MarkReviewed">Mark reviewed</Button>
+                            <Button ToolTip="Open the official participation or information page in your browser." Click="ActionLink" Tag="bill">Official bill &amp; comments</Button>
+                            <Button ToolTip="Open the official participation or information page in your browser." Click="ActionLink" Tag="position">Register position</Button>
+                            <Button ToolTip="Open the official participation or information page in your browser." Click="ActionLink" Tag="written">Written testimony</Button>
+                            <Button ToolTip="Open the official participation or information page in your browser." Click="ActionLink" Tag="testify">Testify</Button>
+                            <Button ToolTip="Open the official participation or information page in your browser." Click="ActionLink" Tag="members">Contact legislators</Button>
+                            <Button ToolTip="Open the official participation or information page in your browser." Click="ActionLink" Tag="agenda">Committee documents</Button>
+                            <Button ToolTip="Open the official participation or information page in your browser." Click="ActionLink" Tag="tv">TVW</Button>
+                            <Button ToolTip="Save the chosen meeting and a two-hour reminder." Click="Calendar">Add to calendar</Button>
+                        </WrapPanel>
+                        <ComboBox ToolTip="Select the committee meeting for deadlines and participation." DockPanel.Dock="Top" Name="Meetings" DisplayMemberPath="Summary"/>
+                        <TextBox Name="ActionDetails" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"/>
+                    </DockPanel>
+                </TabItem>
+                <TabItem Header="Legislative history">
+                    <DockPanel>
+                        <WrapPanel DockPanel.Dock="Top">
+                            <Button ToolTip="Fetch chronological actions, sponsors and votes on this version." Click="History">Load history, sponsors &amp; votes</Button>
+                            <Button ToolTip="Open the selected amendment from the Legislature." Click="ViewProposal">Open amendment</Button>
+                            <Button ToolTip="Compare this version with the previous archived version." Click="Compare">Compare versions</Button>
+                        </WrapPanel>
+                        <ComboBox ToolTip="Choose a published amendment for this bill." Name="Proposed" DockPanel.Dock="Top" DisplayMemberPath="Name"/>
+                        <TextBox Name="Timeline" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"/>
+                    </DockPanel>
+                </TabItem>
+                <TabItem Header="Attention score">
+                    <DockPanel Margin="8">
+                        <WrapPanel Name="PromptActions" DockPanel.Dock="Top" Margin="0,0,0,4">
+                            <TextBlock Text="Scoring prompt" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                            <ComboBox ToolTip="Use the search set prompt or a saved custom prompt." Name="Preset" Width="200" VerticalAlignment="Center" SelectionChanged="ChoosePrompt" AutomationProperties.Name="Saved scoring prompts"/>
+                            <Button ToolTip="Start an editable scoring prompt." Click="NewPrompt" Margin="8,0,8,0">New prompt</Button>
+                            <TextBox Name="PromptName" Width="165" VerticalAlignment="Center" AutomationProperties.Name="Prompt name" ToolTip="Name for the saved prompt"/>
+                            <Button ToolTip="Save this prompt for later scoring." Click="SavePrompt" Margin="8,0,0,0">Save prompt</Button>
+                        </WrapPanel>
+                        <TextBox ToolTip="The active set, prompt, model and bill version determine which score is shown." Name="Prompt" TextChanged="PromptChanged" AutomationProperties.Name="Prompt text" DockPanel.Dock="Top" TextWrapping="Wrap" MaxHeight="80" VerticalScrollBarVisibility="Auto" AcceptsReturn="True"/>
+                        <WrapPanel DockPanel.Dock="Top" Margin="0,6">
+                            <Button Name="ScoreButton" Click="Score">Send selected version to OpenAI</Button>
+                            <Button ToolTip="Save the selected assessment as JSON." Click="SaveScore">Save assessment…</Button>
+                        </WrapPanel>
+                        <TextBox Name="AssessmentText" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"/>
+                    </DockPanel>
+                </TabItem>
+                <TabItem Header="Analysis">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                        <StackPanel Name="Findings"/>
+                    </ScrollViewer>
+                </TabItem>
+                <TabItem Header="Alerts">
+                    <DockPanel>
+                        <Button ToolTip="Mark visible updates as seen without marking them reviewed." DockPanel.Dock="Top" Click="Acknowledge">Acknowledge displayed updates</Button>
+                        <TextBox Name="Inbox" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"/>
+                    </DockPanel>
+                </TabItem>
+                <TabItem Header="Activity">
+                    <TextBox Name="Log" Margin="8" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"/>
+                </TabItem>
+            </TabControl>
+        </Grid>
+    </DockPanel>
+</Window>
