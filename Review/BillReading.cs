@@ -31,6 +31,12 @@ public class SponsorIndex(IEnumerable<Person> members, Dictionary<string,Person[
 {
     readonly Dictionary<string,Person> roster=members.DistinctBy(p=>p.Id).ToDictionary(p=>p.Id);
     static readonly Regex Authors=new(@"(?:\bBy\s*|originally sponsored by\s+)(Representatives?|Senators?)\s+(.+?)(?=;|\bPrefiled|\bRead first|\bAN ACT|\bReferred|\bby request|[)\r\n]|$)",RegexOptions.IgnoreCase);
+    // A comma before a lone initial qualifies a surname, as in "Scott, S and Scott, J".
+    // Other commas and the final conjunction separate sponsors.
+    static readonly Regex AuthorSeparator=new(
+        @"\s*,(?!\s*\p{L}\.?(?=\s*(?:,|$)|\s+and\b))\s*(?:and\s+)?|\s+and\s+",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    static readonly Regex TrailingInitial=new(@"^(.+?),\s*(\p{L})\.?$");
     static string Last(Person p)=>string.IsNullOrEmpty(p.LastName)?p.Name.Split(' ').Last():p.LastName;
     public static string Label(Person p)=>p.Party is "R" or "D" ? $" ({p.Party})"+(p.District==""?"":" LD "+p.District):"";
     public Sponsorship Describe(string header,string number){
@@ -40,12 +46,16 @@ public class SponsorIndex(IEnumerable<Person> members, Dictionary<string,Person[
         var parties=new HashSet<string>();
         var labels=new List<string>();
         if(m.Success){
-            foreach(var raw in Regex.Split(m.Groups[2].Value,@"\s*,\s*(?:and\s+)?|\s+and\s+",RegexOptions.IgnoreCase)){
+            foreach(var raw in AuthorSeparator.Split(m.Groups[2].Value)){
                 string name=raw.Trim().TrimEnd('.');
                 if(name=="")continue;
+                var qualified=TrailingInitial.Match(name);
+                string lookup=qualified.Success
+                    ? qualified.Groups[2].Value+". "+qualified.Groups[1].Value.Trim()
+                    : name;
                 var options=(official.Length>0?official:roster.Values.AsEnumerable()).Where(p=>(p.Chamber==chamber||p.OtherChamber==chamber) &&
-                    (name.Equals(Last(p),StringComparison.OrdinalIgnoreCase)||name.Equals(p.Name,StringComparison.OrdinalIgnoreCase)||
-                     name.Equals(p.Name.FirstOrDefault()+". "+Last(p),StringComparison.OrdinalIgnoreCase))).ToArray();
+                    (lookup.Equals(Last(p),StringComparison.OrdinalIgnoreCase)||lookup.Equals(p.Name,StringComparison.OrdinalIgnoreCase)||
+                     lookup.Equals(p.Name.FirstOrDefault()+". "+Last(p),StringComparison.OrdinalIgnoreCase))).ToArray();
                 Person? found=options.Length==1?options[0]:null;
                 labels.Add(name+(found==null?"":Label(found)));
                 if(official.Length==0)parties.Add(found?.Party??"");

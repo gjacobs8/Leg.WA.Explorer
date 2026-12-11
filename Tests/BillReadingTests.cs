@@ -35,6 +35,19 @@ public class BillReadingTests
         Assert.Contains(name,info.Line);
         Assert.Equal("Harvest berry crops",SponsorIndex.Annotate("Harvest berry crops",info.Line));
     }
+    [Theory]
+    [InlineData("Scott, S and Scott, J","D","Scott, S (D) LD 43, Scott, J (D) LD 37")]
+    [InlineData("Scott, S., Scott, J., and Abbarno","Both","Scott, S (D) LD 43, Scott, J (D) LD 37, Abbarno (R) LD 20")]
+    [InlineData("Scott, J","D","Scott, J (D) LD 37")]
+    [InlineData("Scott, X and Scott, J","—","Scott, X, Scott, J (D) LD 37")]
+    public void HouseBill1000SponsorInitials(string byline,string party,string labels){
+        Person[] roster=[..Members,
+            new("35430","Shaun Scott","House","D","43",""),
+            new("36553","Jaelynn Scott","House","D","37","")];
+        var info=new SponsorIndex(roster).Describe("ByRepresentatives "+byline+"\nPrefiled 12/07/26.","1000");
+        Assert.Equal(party,info.Party);
+        Assert.Equal("Representatives "+labels,info.Line);
+    }
     [Fact]
     public void ConflictingNamesRequireOfficialIds(){
         Person[] roster=[..Members,new("4","Lee Berry","House","R","6","")];
