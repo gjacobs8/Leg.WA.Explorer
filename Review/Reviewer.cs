@@ -27,7 +27,7 @@ public sealed record Document(string Biennium, string BillId, string Name, strin
         .ThenByDescending(d=>d.Modified,StringComparer.Ordinal).ThenByDescending(d=>d.Name,StringComparer.Ordinal)
         .ThenByDescending(d=>d.Revision,StringComparer.Ordinal);
 }
-public record Result(Document Document, string Title, List<Hit> Hits, IReadOnlyList<Hearing> Hearings, string Note=""){ [System.Text.Json.Serialization.JsonIgnore] internal string? Header {get;init;} public string Party {get;init;}="—"; public string SponsorLine {get;init;}=""; public bool Participation {get;init;} public string? HumanEffect {get;init;} }
+public record Result(Document Document, string Title, List<Hit> Hits, IReadOnlyList<Hearing> Hearings, string Note=""){ [System.Text.Json.Serialization.JsonIgnore] internal string? Header {get;init;} public string Party {get;init;}="—"; public string SponsorSummary {get;init;}=""; public string SponsorLine {get;init;}=""; public bool Participation {get;init;} public string? HumanEffect {get;init;} }
 public sealed record Update(string Kind, string Message, Result? Result = null);
 
 public sealed class Reviewer(LegislatureClient api, BillText texts)
@@ -76,7 +76,7 @@ public sealed class Reviewer(LegislatureClient api, BillText texts)
                 }
                 try{
                     var info=row.Header is {} header?index.Describe(header,Settings.BillNumber(row.Document.BillId)):await index.Read(texts,row.Document,ct);
-                    row=row with{Party=info.Party,SponsorLine=info.Line};
+                    row=row with{Party=info.Party,SponsorLine=info.Line,SponsorSummary=info.ShortLine};
                 }catch(Exception ex) when(!ct.IsCancellationRequested){warning=row.Document.BillId+" • "+ex.Message;}
                 if(warning!=null)yield return new("warning",warning);
             }

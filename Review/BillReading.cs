@@ -26,36 +26,61 @@ public static class BillReading
     }
 }
 
-public record Sponsorship(string Party,string Line);
+public record Sponsorship(string Party,string Line,string ShortLine);
 public class SponsorIndex(IEnumerable<Person> members, Dictionary<string,Person[]>? sponsors=null)
 {
     readonly Dictionary<string,Person> roster=members.DistinctBy(p=>p.Id).ToDictionary(p=>p.Id);
     static readonly Regex Authors=new(@"(?:\bBy\s*|originally sponsored by\s+)(Representatives?|Senators?)\s+(.+?)(?=;|\bPrefiled|\bRead first|\bAN ACT|\bReferred|\bby request|[)\r\n]|$)",RegexOptions.IgnoreCase);
+    // A comma before a lone initial qualifies a surname, as in "Scott, S and Scott, J".
+    // Other commas and the final conjunction separate sponsors.
+    static readonly Regex AuthorSeparator=new(
+        @"\s*,(?!\s*\p{L}\.?(?=\s*(?:,|$)|\s+and\b))\s*(?:and\s+)?|\s+and\s+",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    static readonly Regex TrailingInitial=new(@"^(.+?),\s*(\p{L})\.?$");
     static string Last(Person p)=>string.IsNullOrEmpty(p.LastName)?p.Name.Split(' ').Last():p.LastName;
-    public static string Label(Person p)=>p.Party is "R" or "D" ? $" ({p.Party})"+(p.District==""?"":" LD "+p.District):"";
+    private static string PartyCode(Person? person) => person?.Party?.Trim().ToUpperInvariant() switch {
+        "D" or "DEMOCRAT" or "DEMOCRATIC" => "D",
+        "R" or "REPUBLICAN" => "R",
+        "I" or "IND" or "INDEPENDENT" => "i",
+        _ => "—"
+    };
+    public static string Label(Person p){
+        var code=PartyCode(p);
+        return code=="—" ? "" : $" ({code})"+(p.District==""?"":" LD "+p.District);
+    }
     public Sponsorship Describe(string header,string number){
         var m=Authors.Match(header);
         string chamber=m.Groups[1].Value.StartsWith("Rep",StringComparison.OrdinalIgnoreCase)?"House":"Senate";
         var official=sponsors?.GetValueOrDefault(number)?.Select(p=>roster.GetValueOrDefault(p.Id)??p).DistinctBy(p=>p.Id).ToArray()??[];
-        var parties=new HashSet<string>();
+        var parties=new List<string>();
+        var shortNames=new List<string>();
+        void AddSponsor(Person? person,string surname){
+            string code=PartyCode(person);
+            parties.Add(code);
+            shortNames.Add($"{surname} ({code})");
+        }
         var labels=new List<string>();
         if(m.Success){
-            foreach(var raw in Regex.Split(m.Groups[2].Value,@"\s*,\s*(?:and\s+)?|\s+and\s+",RegexOptions.IgnoreCase)){
+            foreach(var raw in AuthorSeparator.Split(m.Groups[2].Value)){
                 string name=raw.Trim().TrimEnd('.');
                 if(name=="")continue;
+                var qualified=TrailingInitial.Match(name);
+                string lookup=qualified.Success
+                    ? qualified.Groups[2].Value+". "+qualified.Groups[1].Value.Trim()
+                    : name;
                 var options=(official.Length>0?official:roster.Values.AsEnumerable()).Where(p=>(p.Chamber==chamber||p.OtherChamber==chamber) &&
-                    (name.Equals(Last(p),StringComparison.OrdinalIgnoreCase)||name.Equals(p.Name,StringComparison.OrdinalIgnoreCase)||
-                     name.Equals(p.Name.FirstOrDefault()+". "+Last(p),StringComparison.OrdinalIgnoreCase))).ToArray();
+                    (lookup.Equals(Last(p),StringComparison.OrdinalIgnoreCase)||lookup.Equals(p.Name,StringComparison.OrdinalIgnoreCase)||
+                     lookup.Equals(p.Name.FirstOrDefault()+". "+Last(p),StringComparison.OrdinalIgnoreCase))).ToArray();
                 Person? found=options.Length==1?options[0]:null;
                 labels.Add(name+(found==null?"":Label(found)));
-                if(official.Length==0)parties.Add(found?.Party??"");
+                AddSponsor(found,found!=null?Last(found):qualified.Success?qualified.Groups[1].Value.Trim():name);
             }
         }
-        foreach(var p in official)parties.Add(p.Party);
-        string party=parties.Contains("R")&&parties.Contains("D")?"Both":
-            parties.SetEquals(["R"])?"R":parties.SetEquals(["D"])?"D":"—";
+        if(labels.Count==0)
+            foreach(var person in official)AddSponsor(person,Last(person));
+        string party=parties.Count==0?"—":string.Concat(parties);
         string line=m.Success?m.Groups[1].Value+" "+string.Join(", ",labels):string.Join(", ",official.Select(p=>p.Name+Label(p)));
-        return new(party,line);
+        return new(party,line,string.Join(", ",shortNames));
     }
     public static string Annotate(string text,string line){
         if(string.IsNullOrEmpty(line) || !(text.Contains("Representative")||text.Contains("Senator")))return text;

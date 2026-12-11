@@ -23,17 +23,42 @@ public class BillReadingTests
         new("2","Liz Berry","House","D","36",""),
         new("3","Alex Berry","Senate","R","17","")];
     [Theory]
-    [InlineData("ByRepresentatives Berry and Abbarno","Both","Berry (D) LD 36, Abbarno (R) LD 20")]
+    [InlineData("ByRepresentatives Berry and Abbarno","DR","Berry (D) LD 36, Abbarno (R) LD 20")]
     [InlineData("By Representative Abbarno","R","Abbarno (R) LD 20")]
     [InlineData("By Senator Berry","R","Berry (R) LD 17")]
     [InlineData("By House Committee (originally sponsored by Representatives Berry)","D","Berry (D) LD 36")]
-    [InlineData("By Representatives Berry and Unknown","—","Unknown")]
+    [InlineData("By Representatives Berry and Unknown","D—","Unknown")]
     [InlineData("By House Committee","—","")]
     public void SponsorParty(string header,string party,string name){
         var info=new SponsorIndex(Members).Describe(header+"\nRead first time","1001");
         Assert.Equal(party,info.Party);
         Assert.Contains(name,info.Line);
         Assert.Equal("Harvest berry crops",SponsorIndex.Annotate("Harvest berry crops",info.Line));
+    }
+    [Theory]
+    [InlineData("Scott, S and Scott, J","DD","Scott, S (D) LD 43, Scott, J (D) LD 37")]
+    [InlineData("Scott, S., Scott, J., and Abbarno","DDR","Scott, S (D) LD 43, Scott, J (D) LD 37, Abbarno (R) LD 20")]
+    [InlineData("Scott, J","D","Scott, J (D) LD 37")]
+    [InlineData("Scott, X and Scott, J","—D","Scott, X, Scott, J (D) LD 37")]
+    public void HouseBill1000SponsorInitials(string byline,string party,string labels){
+        Person[] roster=[..Members,
+            new("35430","Shaun Scott","House","D","43",""),
+            new("36553","Jaelynn Scott","House","D","37","")];
+        var info=new SponsorIndex(roster).Describe("ByRepresentatives "+byline+"\nPrefiled 12/07/26.","1000");
+        Assert.Equal(party,info.Party);
+        Assert.Equal("Representatives "+labels,info.Line);
+    }
+    [Fact]
+    public void ShortSponsorNamesTrackBylineOrderAndPreserveRepeatedSurnames(){
+        Person[] roster=[new("4","Shaun Scott","House","D","43",""),
+            new("5","Jaelynn Scott","House","D","37",""),new("6","Les Smith-Jones","House","Independent","1",""),Members[0]];
+        var index=new SponsorIndex(roster,new(){["1000"]=roster.Reverse().ToArray()});
+        var listed=index.Describe("By Representatives Scott, S, Smith-Jones, Abbarno, and Scott, J","1000");
+        Assert.Equal("DiRD",listed.Party);
+        Assert.Equal("Scott (D), Smith-Jones (i), Abbarno (R), Scott (D)",listed.ShortLine);
+        var cached=index.Describe("Committee bill","1000");
+        Assert.Equal("RiDD",cached.Party);
+        Assert.Equal("Abbarno (R), Smith-Jones (i), Scott (D), Scott (D)",cached.ShortLine);
     }
     [Fact]
     public void ConflictingNamesRequireOfficialIds(){
