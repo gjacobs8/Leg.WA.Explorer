@@ -64,7 +64,7 @@ try
     await api.GetLegislativeStatusChangesByBillIdAsync("2025-26","SHB 1386","2025-01-01","2025-02-01");
     using var defaultsStream=typeof(ListSettings).Assembly.GetManifestResourceStream("WALeg.defaults.json")!;
     var defaults=System.Text.Json.JsonSerializer.Deserialize<ListSettings>(defaultsStream,Settings.Json)!;
-    Check(defaults.ListSets.Select(set=>defaults.For(set.Name).Prompt).Distinct().Count()==25,"25 distinct review prompts");
+    Check(defaults.ListSets.Select(set=>defaults.For(set.Name).Prompt).Distinct().Count()==24,"24 distinct review prompts");
     var v6=defaults with {SchemaVersion=6,ListSets=defaults.ListSets.Take(7).ToArray(),ActiveSet="Taxes",Notes=new(){["1386"]="Keep"}};
     ListSettings Reload(ListSettings b)=>ListSettings.Parse(System.Text.Json.JsonSerializer.Serialize(b,Settings.Json));
     var v9=defaults with {SchemaVersion=9,ListSets=defaults.ListSets.Where(x=>x.Name!="School Legislation").ToArray(),HiddenGridColumns=["Sponsor","Urgency"]};
@@ -73,10 +73,23 @@ try
     Check(Reload(schoolUpgrade.At("2027-28")).HiddenGridColumns.SequenceEqual(v9.HiddenGridColumns),"grid preferences survive profile save and period switch");
     var customSchool=v9.WithSet(null,new ListSet("school legislation",["local term"],[],[]){Prompt="My school review"});
     Check(Reload(customSchool).For("school legislation").Prompt=="My school review","preserve custom school set during upgrade");
+    var education=new ListSet("Education",["school district","public schools","school board","curriculum","education","student","students","teacher","superintendent"],[],["1200"]){
+        Prompt="Compare effects on learners, families, teachers, local boards, funding and accountability.\n\n"+defaults.Prompt};
+    var priorSchool=defaults.Find("School Legislation") with{IgnoreList=["1300"]};
+    var oldSchoolBook=defaults with{SchemaVersion=10,ActiveSet="Education",ListSets=[education,priorSchool,priorSchool],
+        Period="2027-28",Periods=new(){["2025-26"]=new(new(){["1500"]="Local note"},new(){["Education"]=["1500"]},new())}};
+    var consolidated=Reload(oldSchoolBook);
+    Check(consolidated.ListSets.Length==1 && consolidated.ActiveSet=="School Legislation" &&
+        consolidated.For().WatchList.Contains("1200") && consolidated.For().Blacklist.Contains("1300") &&
+        consolidated.At("2025-26").For().WatchList.Contains("1500") && consolidated.At("2025-26").Notes["1500"]=="Local note",
+        "consolidate overlapping school sets and identical copies across periods");
+    Check(Reload(oldSchoolBook with{ListSets=[education with{Prompt="Independent review"},priorSchool]}).ListSets.Length==2 &&
+        Reload(oldSchoolBook with{ListSets=[education with{WatchList=["1300"]},priorSchool]}).ListSets.Length==2,
+        "preserve customized or conflicting school profiles");
     var migrated=Reload(v6);
-    Check(migrated.ListSets.Length==25 && migrated.ActiveSet=="Taxes" && migrated.Notes["1386"]=="Keep" && Reload(migrated).ListSets.Length==25,"add two sets once");
+    Check(migrated.ListSets.Length==24 && migrated.ActiveSet=="Taxes" && migrated.Notes["1386"]=="Keep" && Reload(migrated).ListSets.Length==24,"add two sets once");
     var customized=Reload(v6.WithSet(null,new ListSet("law offices",["mine"],["1234"],["1235"]){Prompt="My firm"}));
-    Check(customized.For("Law Offices").Prompt=="My firm" && customized.ListSets.Length==25 && customized.For("law offices").WatchList.Single()=="1235","keep user set with same name");
+    Check(customized.For("Law Offices").Prompt=="My firm" && customized.ListSets.Length==24 && customized.For("law offices").WatchList.Single()=="1235","keep user set with same name");
     var firmMatcher=new TermMatcher(migrated.For("Law Offices").Whitelist);
     var rightsMatcher=new TermMatcher(migrated.For("Constitutional Review").Whitelist);
     Check(firmMatcher.Find("A law firm must maintain client funds in a trust account.").Count>=3 && firmMatcher.Find("Each employer shall post a notice.").Count>0,"firm and general duties");

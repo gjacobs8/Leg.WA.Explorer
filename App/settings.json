@@ -447,23 +447,6 @@
       "prompt": "Follow collection, consent, retention, third party access, warrants, deletion and remedies.\n\nBrief a Snohomish city councilmember. Score attention from 0 to 100. A major protection deserves as much attention as an equally consequential restriction. Rate the strongest credible impact without canceling opposing effects. Use 0–19 for incidental relevance, 20–39 for limited changes, 40–59 for material changes worth reading, 60–79 for substantial changes needing close review and 80–100 for fundamental or time-critical changes. Weigh severity, reach, duration, reversibility and deadlines. A serious effect on a small group can merit a high score. Keywords alone earn no points.\n\nIdentify the operative change and who gains or loses what. Assess relevant limits on government and individual rights under the U.S. and Washington constitutions separately. Distinguish legal analysis from natural law reasoning about inherent human dignity, life, liberty, property, duties to others, equal justice and the common good. Give the strongest competing consideration. Avoid unsupported legal conclusions or invented authorities.\n\nLabel the likely effect Beneficial, Harmful, Mixed, Neutral or Unclear. Explain why the score and effect fit, cite section numbers and short exact quotes, flag uncertain amendment language and end with one concrete question or action for council."
     },
     {
-      "name": "Education",
-      "searchTerms": [
-        "school district",
-        "public schools",
-        "school board",
-        "curriculum",
-        "education",
-        "student",
-        "students",
-        "teacher",
-        "superintendent"
-      ],
-      "ignoreList": [],
-      "watchList": [],
-      "prompt": "Compare effects on learners, families, teachers, local boards, funding and accountability.\n\nBrief a Snohomish city councilmember. Score attention from 0 to 100. A major protection deserves as much attention as an equally consequential restriction. Rate the strongest credible impact without canceling opposing effects. Use 0–19 for incidental relevance, 20–39 for limited changes, 40–59 for material changes worth reading, 60–79 for substantial changes needing close review and 80–100 for fundamental or time-critical changes. Weigh severity, reach, duration, reversibility and deadlines. A serious effect on a small group can merit a high score. Keywords alone earn no points.\n\nIdentify the operative change and who gains or loses what. Assess relevant limits on government and individual rights under the U.S. and Washington constitutions separately. Distinguish legal analysis from natural law reasoning about inherent human dignity, life, liberty, property, duties to others, equal justice and the common good. Give the strongest competing consideration. Avoid unsupported legal conclusions or invented authorities.\n\nLabel the likely effect Beneficial, Harmful, Mixed, Neutral or Unclear. Explain why the score and effect fit, cite section numbers and short exact quotes, flag uncertain amendment language and end with one concrete question or action for council."
-    },
-    {
       "name": "Religious Liberty",
       "searchTerms": [
         "religion",
@@ -604,7 +587,13 @@
         "school facilities",
         "OSPI",
         "Title 28A",
-        "28A RCW"
+        "28A RCW",
+        "curriculum",
+        "education",
+        "student",
+        "students",
+        "teacher",
+        "superintendent"
       ],
       "watchList": [],
       "ignoreList": [],
@@ -613,5 +602,5 @@
   ],
   "prompt": "Brief a Snohomish city councilmember. Score attention from 0 to 100. A major protection deserves as much attention as an equally consequential restriction. Rate the strongest credible impact without canceling opposing effects. Use 0–19 for incidental relevance, 20–39 for limited changes, 40–59 for material changes worth reading, 60–79 for substantial changes needing close review and 80–100 for fundamental or time-critical changes. Weigh severity, reach, duration, reversibility and deadlines. A serious effect on a small group can merit a high score. Keywords alone earn no points.\n\nIdentify the operative change and who gains or loses what. Assess relevant limits on government and individual rights under the U.S. and Washington constitutions separately. Distinguish legal analysis from natural law reasoning about inherent human dignity, life, liberty, property, duties to others, equal justice and the common good. Give the strongest competing consideration. Avoid unsupported legal conclusions or invented authorities.\n\nLabel the likely effect Beneficial, Harmful, Mixed, Neutral or Unclear. Explain why the score and effect fit, cite section numbers and short exact quotes, flag uncertain amendment language and end with one concrete question or action for council.",
   "model": "gpt-6-luna",
-  "schemaVersion": 10
+  "schemaVersion": 11
 }
