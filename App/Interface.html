@@ -105,7 +105,7 @@ function result(u){
  visibleRows.push({a,u});
  a.title='Double-click for the official bill summary. Right-click for notes and reviews.';
  a.ondblclick=e=>{if(!e.target.closest('a,button,summary'))window.open(u.url,'_blank','noopener');};
- const note=child(a,'strong',row.note||'');child(a,'h3',d.billId+' · '+d.versionLabel);if(row.title)child(a,'p',row.title);child(a,'small','R/D · '+row.party+'   '+row.sponsorLine).title='Both means bipartisan. A dash means incomplete or unavailable information.';
+ const note=child(a,'strong',row.note||'');child(a,'h3',d.billId+' · '+d.versionLabel);if(row.title)child(a,'p',row.title);child(a,'small','R/D · '+row.party+'   '+row.sponsorSummary).title='One letter per listed sponsor in order. D = Democrat, R = Republican, i = independent, — = unknown.';
  const effect=child(a,'p','');
  function update(){note.textContent=row.note||'';effect.textContent=row.humanEffect?'Reviewer override · '+row.humanEffect:'';}
  update();
