@@ -26,7 +26,7 @@ public static class BillReading
     }
 }
 
-public record Sponsorship(string Party,string Line,string ShortLine);
+public record Sponsorship(string Party,string Line,string ShortLine){ public string[] FullNames {get;init;}=[]; }
 public class SponsorIndex(IEnumerable<Person> members, Dictionary<string,Person[]>? sponsors=null)
 {
     readonly Dictionary<string,Person> roster=members.DistinctBy(p=>p.Id).ToDictionary(p=>p.Id);
@@ -54,7 +54,9 @@ public class SponsorIndex(IEnumerable<Person> members, Dictionary<string,Person[
         var official=sponsors?.GetValueOrDefault(number)?.Select(p=>roster.GetValueOrDefault(p.Id)??p).DistinctBy(p=>p.Id).ToArray()??[];
         var parties=new List<string>();
         var shortNames=new List<string>();
+        var fullNames=new List<string>();
         void AddSponsor(Person? person,string surname){
+            if(person!=null)fullNames.Add(person.Name);
             string code=PartyCode(person);
             parties.Add(code);
             shortNames.Add($"{surname} ({code})");
@@ -80,7 +82,7 @@ public class SponsorIndex(IEnumerable<Person> members, Dictionary<string,Person[
             foreach(var person in official)AddSponsor(person,Last(person));
         string party=parties.Count==0?"—":string.Concat(parties);
         string line=m.Success?m.Groups[1].Value+" "+string.Join(", ",labels):string.Join(", ",official.Select(p=>p.Name+Label(p)));
-        return new(party,line,string.Join(", ",shortNames));
+        return new(party,line,string.Join(", ",shortNames)){ FullNames=fullNames.ToArray() };
     }
     public static string Annotate(string text,string line){
         if(string.IsNullOrEmpty(line) || !(text.Contains("Representative")||text.Contains("Senator")))return text;

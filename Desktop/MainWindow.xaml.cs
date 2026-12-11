@@ -269,6 +269,7 @@ public partial class MainWindow : Window
     private void ScopeChanged(object sender,SelectionChangedEventArgs e)
     {
         if(DatePanel==null || DaysPanel==null)return;
+        if(sender==Biennium){BySponsor.ItemsSource=null;ByCommittee.ItemsSource=null;}
         if(sender==Biennium && lists!=null && Biennium.SelectedItem is string b){ApplyLists(lists.At(b),true);Cards.Children.Clear();Health.Text="Search to load "+b;LoadLocal();}
         UpdateSyncLabel();
         DatePanel.Visibility=DaysPanel.Visibility=Scope.SelectedIndex is 1 or 3?Visibility.Visible:Visibility.Collapsed;

@@ -54,6 +54,7 @@ public class BillReadingTests
             new("5","Jaelynn Scott","House","D","37",""),new("6","Les Smith-Jones","House","Independent","1",""),Members[0]];
         var index=new SponsorIndex(roster,new(){["1000"]=roster.Reverse().ToArray()});
         var listed=index.Describe("By Representatives Scott, S, Smith-Jones, Abbarno, and Scott, J","1000");
+        Assert.Equal(new[]{"Shaun Scott","Les Smith-Jones","Peter Abbarno","Jaelynn Scott"},listed.FullNames);
         Assert.Equal("DiRD",listed.Party);
         Assert.Equal("Scott (D), Smith-Jones (i), Abbarno (R), Scott (D)",listed.ShortLine);
         var cached=index.Describe("Committee bill","1000");

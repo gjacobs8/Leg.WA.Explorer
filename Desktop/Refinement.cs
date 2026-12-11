@@ -12,6 +12,27 @@ public partial class MainWindow
     private Search? lastQuery;
     private bool expressionApplied;
     private bool HasAdvanced=>Part.SelectedIndex>0 || new[]{Expr.Text,BySponsor.Text,ByCommittee.Text}.Any(x=>!string.IsNullOrWhiteSpace(x));
+    private readonly HashSet<(string Period,string Field)> loadingOptions=[];
+    private async void FilterOpened(object sender,EventArgs e)
+    {
+        var box=(ComboBox)sender;
+        if(Biennium.SelectedItem is not string period || box.Items.Count>0)return;
+        string field=box==BySponsor?"sponsor":"committee";
+        if(!loadingOptions.Add((period,field)))return;
+        try
+        {
+            var options=await feed.FilterOptions(period,field,journal,CancellationToken.None);
+            if(Equals(Biennium.SelectedItem,period))
+            {
+                var typed=box.Text;
+                box.ItemsSource=options;
+                box.Text=typed;
+                if(options.Length==0)Status.Text="No "+field+" options available. You can still type a filter.";
+            }
+        }
+        catch(Exception ex){if(IsVisible)Status.Text=ex.Message;}
+        finally{loadingOptions.Remove((period,field));}
+    }
     private async void RefineClick(object sender,RoutedEventArgs e)=>await Work(Refine);
     private async void ExpressionKey(object sender,KeyEventArgs e){
         if(e.Key==Key.Enter){e.Handled=true;await Work(Refine);}
@@ -32,7 +53,7 @@ public partial class MainWindow
             var ids=new HashSet<string>();
             foreach(var r in visible){
                 ct.ThrowIfCancellationRequested();
-                var sponsors=r.SponsorLine+" "+r.Move.Sponsor+" "+directory.GetValueOrDefault(r.Move.SponsorId)?.Name+" "+string.Join(" ",(co.GetValueOrDefault(r.Number)??[]).Select(x=>x.Name));
+                var sponsors=string.Join(" ",r.SponsorNames)+" "+r.SponsorLine+" "+r.Move.Sponsor+" "+directory.GetValueOrDefault(r.Move.SponsorId)?.Name+" "+string.Join(" ",(co.GetValueOrDefault(r.Number)??[]).Select(x=>x.Name));
                 var committees=r.Move.Status+" "+r.Move.History+" "+string.Join(" ",r.Hearings.Select(h=>h.Committee));
                 if(await search.MatchesAsync(texts,r.Document,sponsors,committees,ct))ids.Add(ScoreStore.Key(r.Document));
             }
@@ -46,7 +67,7 @@ public partial class MainWindow
     }
     private void ClearAdvancedClick(object sender,RoutedEventArgs e){if(active==null)ClearAdvanced();}
     private void ClearAdvanced(){
-        Expr.Clear();BySponsor.Clear();ByCommittee.Clear();Part.SelectedIndex=0;
+        Expr.Clear();BySponsor.SelectedIndex=ByCommittee.SelectedIndex=-1;BySponsor.Text=ByCommittee.Text="";Part.SelectedIndex=0;
         RestoreOriginalRows();
     }
     private void RestoreOriginalRows(){
