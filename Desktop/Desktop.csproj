@@ -9,6 +9,7 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="AngleSharp" Version="1.3.0" />
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.3537.50" />
     <PackageReference Include="DiffPlex" Version="1.7.2" />
     <ProjectReference Include="../Review/Review.csproj" />
     <Resource Include="../WALeg.ico" Link="WALeg.ico" />
