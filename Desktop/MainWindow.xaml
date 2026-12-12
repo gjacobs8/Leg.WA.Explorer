@@ -123,6 +123,17 @@
                         <WrapPanel DockPanel.Dock="Top">
                             <CheckBox ToolTip="Switch between the matching excerpts and official markup." Name="FullText" IsEnabled="False" Click="ToggleText" VerticalAlignment="Center" Margin="0,0,14,0" Content="Read full text"/>
                             <Button ToolTip="Copy the original bill text to the clipboard." Name="CopyButton" IsEnabled="False" Click="CopyBill">Copy bill to clipboard</Button>
+                            <Menu VerticalAlignment="Center" Background="Transparent" IsEnabled="{Binding IsEnabled, ElementName=CopyButton}">
+                                <MenuItem Header="_Read aloud ▾" ToolTip="Send formatted text to NaturalReader for personal listening.">
+                                    <MenuItem Header="Entire bill as proposed" Tag="Bill" Click="ReadAloud"/>
+                                    <MenuItem Header="Proposed additions" Tag="Additions" Click="ReadAloud"/>
+                                    <MenuItem Header="Proposed deletions" Tag="Deletions" Click="ReadAloud"/>
+                                    <Separator/>
+                                    <MenuItem Header="Bill summary" Tag="Summary" Click="ReadAloud"/>
+                                    <MenuItem Header="Selected text" Tag="Selection" Click="ReadAloud"/>
+                                    <MenuItem Header="Saved AI analysis" Tag="Analysis" Click="ReadAloud"/>
+                                </MenuItem>
+                            </Menu>
                             <Button ToolTip="Open the official bill text. Double-click a grid row for its summary." Click="Official">Official bill HTML</Button>
                         </WrapPanel>
                         <Grid>
