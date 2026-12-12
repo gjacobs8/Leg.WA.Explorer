@@ -21,7 +21,7 @@ internal sealed class ReaderWindow : Window
     {
         passage = text;
         Width=1050; Height=780; MinWidth=500; MinHeight=400;
-        WindowStartupLocation=WindowStartupLocation.CenterOwner;
+        WindowStartupLocation=WindowStartupLocation.Manual; // Let Windows position each new reader.
         var panel = new DockPanel();
         var bar = new WrapPanel();
         var copy = new Button { Content="Copy text", Margin=new Thickness(4) };
