@@ -11,7 +11,7 @@ public partial class MainWindow
     {
         if (Results.SelectedItem is not BillRow row || sender is not MenuItem item ||
             !Enum.TryParse<ReadingMode>(item.Tag?.ToString(), out var mode)) return;
-        item.IsEnabled = false;
+        string label = item.Header?.ToString() ?? mode.ToString();
         try
         {
             string text;
@@ -48,12 +48,28 @@ public partial class MainWindow
                 string html = await texts.ReadHtmlAsync(row.Document,CancellationToken.None);
                 text = await Task.Run(() => BillSpeech.FromHtml(html,mode));
                 if (text.Length == 0) throw new InvalidDataException($"No readable {mode.ToString().ToLowerInvariant()} found in this version.");
-                if (mode != ReadingMode.Bill) text = BillSpeech.Format(row.Document.BillId) + ". " + item.Header + ".\n\n" + text;
+                if (mode != ReadingMode.Bill) text = BillSpeech.Format(row.Document.BillId) + ". " + label + ".\n\n" + text;
             }
-            if (!IsVisible || !ReferenceEquals(row,Results.SelectedItem)) return;
-            new ReaderWindow(text) { Owner=this, Title=$"{row.Document.BillId} • {item.Header} • NaturalReader" }.ShowDialog();
+            // Finish the requested revision even when the user has moved to another row.
+            if (!IsVisible) return;
+            var reader = new ReaderWindow(text) { Title=$"{row.Document.BillId} • {label} • NaturalReader" };
+            ShowReader(this, reader);
         }
         catch (Exception ex) { MessageBox.Show(this,ex.Message,"Read aloud"); }
-        finally { item.IsEnabled = true; }
+    }
+
+    internal static void ShowReader(Window desk, Window reader)
+    {
+        // An owned WPF window stays above its owner. Let users switch freely
+        // between the desk and readers, but keep their lifetime tied to WALeg.
+        void CloseReader(object? sender, EventArgs args) => reader.Close();
+        reader.Closed += (_, _) => desk.Closed -= CloseReader;
+        desk.Closed += CloseReader;
+        try { reader.Show(); }
+        catch
+        {
+            desk.Closed -= CloseReader;
+            throw;
+        }
     }
 }
